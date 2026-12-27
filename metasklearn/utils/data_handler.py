@@ -6,6 +6,7 @@
 
 import numpy as np
 from sklearn.model_selection import train_test_split
+from sklearn.utils.validation import check_is_fitted
 from metasklearn.utils.scaler import *
 
 
@@ -136,17 +137,13 @@ class FeatureEngineering:
         return X_new
 
 
-class DataTransformer(BaseEstimator, TransformerMixin):
+class DataTransformer(TransformerMixin, BaseEstimator):
     """
     A Scikit-learn compatible transformer that applies a sequence of scaling techniques
     to the input data, including standard, min-max, log, robust, and custom transformations.
-
-    Attributes
-    ----------
-    SUPPORTED_SCALERS : dict
-        Dictionary mapping scaler names to their corresponding classes.
     """
 
+    #: Dictionary mapping scaler names to their corresponding classes.
     SUPPORTED_SCALERS = {"standard": StandardScaler, "minmax": MinMaxScaler, "max-abs": MaxAbsScaler,
                          "log1p": Log1pScaler, "loge": LogeScaler, "sqrt": SqrtScaler,
                          "sinh-arc-sinh": SinhArcSinhScaler, "robust": RobustScaler,
@@ -167,26 +164,28 @@ class DataTransformer(BaseEstimator, TransformerMixin):
             a single dict is expected. If multiple methods are provided,
             a list of parameter dictionaries should be given.
         """
-        if isinstance(scaling_methods, str):
-            if list_dict_paras is None:
-                self.list_dict_paras = [{}]
-            elif isinstance(list_dict_paras, dict):
-                self.list_dict_paras = [list_dict_paras]
-            else:
+        self.scaling_methods = scaling_methods
+        self.list_dict_paras = list_dict_paras
+
+    def _make_scalers(self):
+        methods = self.scaling_methods
+        params = self.list_dict_paras
+        if isinstance(methods, str):
+            methods = [methods]
+            if isinstance(params, dict):
+                params = [params]
+            elif params is not None:
                 raise TypeError("Expected a single dict for list_dict_paras when using one scaling method.")
-            self.scaling_methods = [scaling_methods]
-        elif isinstance(scaling_methods, (list, tuple, np.ndarray)):
-            if list_dict_paras is None:
-                self.list_dict_paras = [{} for _ in range(len(scaling_methods))]
-            elif isinstance(list_dict_paras, (list, tuple, np.ndarray)):
-                self.list_dict_paras = list(list_dict_paras)
-            else:
-                raise TypeError("list_dict_paras should be a list/tuple of dicts when using multiple scaling methods.")
-            self.scaling_methods = list(scaling_methods)
-        else:
+        elif not isinstance(methods, (list, tuple, np.ndarray)):
             raise TypeError("scaling_methods must be a str, list, tuple, or np.ndarray")
 
-        self.scalers = [self._get_scaler(technique, paras) for (technique, paras) in zip(self.scaling_methods, self.list_dict_paras)]
+        if params is None:
+            params = [{} for _ in methods]
+        elif not isinstance(params, (list, tuple, np.ndarray)):
+            raise TypeError("list_dict_paras should be a sequence of dictionaries.")
+        if len(methods) != len(params):
+            raise ValueError("Provide one parameter dictionary per scaling method.")
+        return [self._get_scaler(method, options) for method, options in zip(methods, params)]
 
     @staticmethod
     def _ensure_2d(X):
@@ -223,9 +222,14 @@ class DataTransformer(BaseEstimator, TransformerMixin):
             Fitted transformer.
         """
         X = self._ensure_2d(X)
-        for idx, _ in enumerate(self.scalers):
-            X = self.scalers[idx].fit_transform(X)
+        scalers = self._make_scalers()
+        for scaler in scalers:
+            X = scaler.fit_transform(X)
+        self.scalers = scalers
         return self
+
+    def __sklearn_is_fitted__(self):
+        return hasattr(self, "scalers")
 
     def transform(self, X):
         """
@@ -241,6 +245,7 @@ class DataTransformer(BaseEstimator, TransformerMixin):
         X_transformed : array-like
             Transformed data.
         """
+        check_is_fitted(self)
         X = self._ensure_2d(X)
         for scaler in self.scalers:
             X = scaler.transform(X)
@@ -260,6 +265,7 @@ class DataTransformer(BaseEstimator, TransformerMixin):
         X_original : array-like
             Original data before transformation.
         """
+        check_is_fitted(self)
         X = self._ensure_2d(X)
         for scaler in reversed(self.scalers):
             X = scaler.inverse_transform(X)
@@ -291,11 +297,6 @@ class Data:
 
     @staticmethod
     def scale(X, scaling_methods=('standard', ), list_dict_paras=None):
-        X = np.squeeze(np.asarray(X))
-        if X.ndim == 1:
-            X = np.reshape(X, (-1, 1))
-        if X.ndim >= 3:
-            raise TypeError(f"Invalid X data type. It should be array-like with shape (n samples, m features)")
         scaler = DataTransformer(scaling_methods=scaling_methods, list_dict_paras=list_dict_paras)
         data = scaler.fit_transform(X)
         return data, scaler
@@ -314,10 +315,12 @@ class Data:
         """
         The wrapper of the split_train_test function in scikit-learn library.
         """
-        self.X_train, self.X_test, self.y_train, self.y_test = train_test_split(self.X, self.y, test_size=test_size,
-                        train_size=train_size, random_state=random_state, shuffle=shuffle, stratify=stratify)
-        if not inplace:
-            return self.X_train, self.X_test, self.y_train, self.y_test
+        split = train_test_split(self.X, self.y, test_size=test_size, train_size=train_size,
+                                 random_state=random_state, shuffle=shuffle, stratify=stratify)
+        if inplace:
+            self.X_train, self.X_test, self.y_train, self.y_test = split
+        else:
+            return tuple(split)
 
     def set_train_test(self, X_train=None, y_train=None, X_test=None, y_test=None):
         """

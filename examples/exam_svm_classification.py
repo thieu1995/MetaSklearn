@@ -22,7 +22,7 @@ X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_
 # }
 
 param_bounds = [
-    FloatVar(lb=0., ub=100., name="C"),
+    FloatVar(lb=0.1, ub=100., name="C"),
     FloatVar(lb=1e-4, ub=1., name="gamma"),
     StringVar(valid_sets=("linear", "rbf", "poly"), name="kernel")
 ]

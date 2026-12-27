@@ -10,6 +10,12 @@ metasklearn.core.problem module
    :undoc-members:
    :show-inheritance:
 
+metasklearn.core.presets module
+-------------------------------
+
+.. automodule:: metasklearn.core.presets
+   :members:
+
 metasklearn.core.search module
 ------------------------------
 
@@ -17,3 +23,4 @@ metasklearn.core.search module
    :members:
    :undoc-members:
    :show-inheritance:
+   :exclude-members: set_fit_request

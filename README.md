@@ -1,6 +1,6 @@
 # MetaSklearn: A Metaheuristic-Powered Hyperparameter Optimization Framework for Scikit-Learn Models.
 
-[![GitHub release](https://img.shields.io/badge/release-0.3.0-yellow.svg)](https://github.com/thieu1995/MetaSklearn/releases)
+[![GitHub release](https://img.shields.io/github/v/release/thieu1995/MetaSklearn)](https://github.com/thieu1995/MetaSklearn/releases)
 [![PyPI version](https://badge.fury.io/py/metasklearn.svg)](https://badge.fury.io/py/metasklearn)
 ![PyPI - Python Version](https://img.shields.io/pypi/pyversions/metasklearn.svg)
 ![PyPI - Downloads](https://img.shields.io/pypi/dm/metasklearn.svg)
@@ -34,6 +34,8 @@ It is designed to be user-friendly and efficient, making it easy to integrate in
 
 ## 📦 Installation
 
+The 1.0 development version supports Python 3.8 and later, with Mealpy 3.1.0 and PerMetrics 2.2.0 or later.
+
 Install the latest version using pip:
 
 ```bash
@@ -54,8 +56,61 @@ $ python
 any optimizer supported by Mealpy. The framework evaluates model performance using either 
 scikit-learn’s metrics or additional ones from `PerMetrics` library.
 
+Set `seed` to reproduce a search with the same data, library versions, optimizer mode,
+and search settings. It controls Mealpy, shuffled cross-validation folds, and unset
+`random_state` parameters on the estimator and nested pipeline steps. Explicit and
+searched `random_state` values take precedence. Seed preprocessing outside the search
+separately. For repeatable stopping, use an iteration or evaluation limit.
+
+Each fit uses a fresh solver run and stores the fitted optimizer in
+`optimizer_`. Use `mode="thread"` or `mode="process"` with `n_workers` to
+evaluate candidates concurrently on compatible optimizers. Mealpy falls back
+to `single` for optimizers that disable parallel evaluation. Inspect
+`optimizer_.mode` after fitting. `n_jobs` controls folds within each candidate.
+[Parallel search example](examples/exam_parallel_search.py)
+
+The [search guide](docs/source/pages/quick_start.rst#searcher-class) covers custom
+scorers, grouped and chronological cross-validation, sample weights, and
+probability, decision-score, and feature-transformation methods.
+After fitting, use `pd.DataFrame(searcher.cv_results_)` to inspect each
+evaluation's fold scores, timings, and rank. [Results example](examples/exam_cv_results.py)
+
+To score a search with multiple metrics, pass `scoring={"rmse": "RMSE", "r2": "r2"}`
+and `refit="rmse"`. Results include `split0_test_rmse`, `rank_test_rmse`, and
+the corresponding columns for `r2`. Set `rank_metric` separately to steer the
+optimizer by one metric and refit by another. [Multi-metric example](examples/exam_multimetric_scoring.py)
 
 ## 🚀 Quick Start
+
+### Built-in hyperparameter presets
+
+Omit `param_bounds` to use a preset for one of the estimators below. MetaSearchCV
+infers the task from the estimator and uses the final model's preset for a
+scikit-learn pipeline, including its step name in the tuned parameters.
+
+| Classification | Regression |
+| --- | --- |
+| `LogisticRegression`, `RidgeClassifier`, `LinearSVC`, `SGDClassifier` | `Ridge`, `Lasso`, `ElasticNet`, `SGDRegressor`, `HuberRegressor`, `LinearSVR` |
+| `GaussianNB`, `MultinomialNB` | `KernelRidge`, `PoissonRegressor` |
+| `ExtraTreesClassifier`, `HistGradientBoostingClassifier` | `ExtraTreesRegressor`, `HistGradientBoostingRegressor` |
+
+```python
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+from metasklearn import MetaSearchCV
+
+model = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1_000))
+searcher = MetaSearchCV(model, scoring="accuracy", seed=42, optim_params={"epoch": 5, "pop_size": 10})
+searcher.fit(X_train, y_train)
+```
+
+Call `get_param_bounds(model)` to inspect or customize a preset. Pass explicit
+`param_bounds` to tune other estimators or define your own ranges, as shown
+in the SVM examples below. Use nonnegative features with `MultinomialNB`
+and nonnegative targets with a positive sum for `PoissonRegressor`.
+[Complete classification and regression example](examples/exam_estimator_presets.py)
 
 #### 📘 Example with SVM model for regression task
 
@@ -90,7 +145,7 @@ data.y_test = scaler_y.transform(data.y_test.reshape(-1, 1)).ravel()
 # }
 
 param_bounds = [
-    FloatVar(lb=0., ub=100., name="C"),
+    FloatVar(lb=0.1, ub=100., name="C"),
     FloatVar(lb=1e-4, ub=1., name="gamma"),
     StringVar(valid_sets=("linear", "rbf", "poly"), name="kernel")
 ]
@@ -142,7 +197,7 @@ X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_
 # }
 
 param_bounds = [
-    FloatVar(lb=0., ub=100., name="C"),
+    FloatVar(lb=0.1, ub=100., name="C"),
     FloatVar(lb=1e-4, ub=1., name="gamma"),
     StringVar(valid_sets=("linear", "rbf", "poly"), name="kernel")
 ]

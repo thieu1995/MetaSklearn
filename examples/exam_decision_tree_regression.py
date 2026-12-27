@@ -26,7 +26,7 @@ data.y_test = scaler_y.transform(data.y_test)
 # Define param bounds
 
 # param_grid = {            ==> This is for GridSearchCV, base on this, you can convert to our MetaSearchCV bounds
-#     'criterion': ['squared_error', 'friedman_mse', 'absolute_error', 'poisson'],  # (regression)
+#     'criterion': ['squared_error', 'absolute_error', 'poisson'],  # (regression)
 #     'splitter': ['best', 'random'],
 #     'max_depth': [None, 5, 10, 20, 30],
 #     'min_samples_split': [2, 5, 10],
@@ -37,7 +37,7 @@ data.y_test = scaler_y.transform(data.y_test)
 # }
 
 param_bounds = [
-    StringVar(valid_sets=("squared_error", "friedman_mse", "absolute_error", "poisson"), name="criterion"),
+    StringVar(valid_sets=("squared_error", "absolute_error", "poisson"), name="criterion"),
     StringVar(valid_sets=("best", "random"), name="splitter"),
     IntegerVar(lb=2, ub=15, name="max_depth"),
     IntegerVar(lb=2, ub=10, name="min_samples_split"),

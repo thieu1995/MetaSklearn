@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - main
+      - dev/1.0.0
   pull_request:
     branches:
       - "*"
@@ -15,38 +16,29 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 9
           submodules: false
 
       - name: Use Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-
-      - uses: actions/cache@v3
-        id: depcache
-        with:
-          path: deps
-          key: requirements-pip-${{ matrix.python-version }}-${{ hashFiles('requirements.txt') }}
-
-      - name: Download dependencies
-        if: steps.depcache.outputs.cache-hit != 'true'
-        run: |
-          pip download --dest=deps -r requirements.txt
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            setup.py
 
       - name: Install dependencies
-        run: |
-          pip install -U --no-index --find-links=deps deps/*
-          pip install pytest pytest-cov flake8
+        run: python -m pip install ".[dev]"
 
       - name: Run tests
         run: |
@@ -60,12 +52,26 @@ jobs:
           path: junit/pytest-results-${{ matrix.python-version }}.xml
         if: always()
 
+      - name: Build documentation
+        if: matrix.python-version == 3.11
+        run: |
+          python -m pip install -r docs/requirements.txt
+          python -m sphinx -W -b html docs/source "$RUNNER_TEMP/metasklearn-docs"
+
+      - name: Run search examples
+        if: matrix.python-version == 3.11
+        run: |
+          python -m examples.exam_multimetric_scoring
+          python -m examples.exam_parallel_search
+
       - name: Install distribution dependencies
-        run: pip install --upgrade twine setuptools wheel
+        run: python -m pip install --upgrade build twine
         if: matrix.python-version == 3.11
 
       - name: Create distribution package
-        run: python setup.py sdist bdist_wheel
+        run: |
+          python -m build
+          python -m twine check --strict dist/*
         if: matrix.python-version == 3.11
 
       - name: Upload distribution package

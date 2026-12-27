@@ -33,7 +33,7 @@ data.y_test = scaler_y.transform(data.y_test.reshape(-1, 1)).ravel()
 # }
 
 param_bounds = [
-    FloatVar(lb=0., ub=100., name="C"),
+    FloatVar(lb=0.1, ub=100., name="C"),
     FloatVar(lb=1e-4, ub=1., name="gamma"),
     StringVar(valid_sets=("linear", "rbf", "poly"), name="kernel")
 ]

@@ -6,7 +6,7 @@
 
 import numpy as np
 from scipy.stats import boxcox, yeojohnson
-from scipy.special import inv_boxcox
+from scipy.special import inv_boxcox, inv_boxcox1p
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.preprocessing import StandardScaler, MinMaxScaler, MaxAbsScaler, RobustScaler
 
@@ -305,19 +305,29 @@ class YeoJohnsonScaler(BaseEstimator, TransformerMixin):
         self.lmbda = lmbda
 
     def fit(self, X, y=None):
-        # Estimate the lambda parameter from the data if not provided
         if self.lmbda is None:
-            _, self.lmbda = yeojohnson(X.flatten())
+            _, self.lmbda_ = yeojohnson(X.ravel())
+        else:
+            self.lmbda_ = self.lmbda
         return self
 
     def transform(self, X):
-        # Apply the Yeo-Johnson transformation to the data
-        X_new = boxcox(X.flatten(), lmbda=self.lmbda)
-        return X_new.reshape(X.shape)
+        lmbda = self._get_lmbda()
+        return yeojohnson(X.ravel(), lmbda=lmbda).reshape(X.shape)
 
     def inverse_transform(self, X):
-        # Inverse transform using the original lambda parameter
-        return inv_boxcox(X, self.lmbda)
+        lmbda = self._get_lmbda()
+        nonnegative = X >= 0
+        original = np.empty_like(X, dtype=float)
+        original[nonnegative] = inv_boxcox1p(X[nonnegative], lmbda)
+        original[~nonnegative] = -inv_boxcox1p(-X[~nonnegative], 2 - lmbda)
+        return original
+
+    def _get_lmbda(self):
+        lmbda = getattr(self, "lmbda_", self.lmbda)
+        if lmbda is None:
+            raise ValueError("Fit YeoJohnsonScaler before transforming data.")
+        return lmbda
 
 
 class SinhArcSinhScaler(BaseEstimator, TransformerMixin):
