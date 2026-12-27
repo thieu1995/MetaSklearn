@@ -3,6 +3,8 @@
 + Upgrade to Mealpy 3.1.0 and PerMetrics 2.2.0 while retaining Python 3.8 support.
 + Apply the search seed to shuffled folds and unset estimator random states, including nested pipeline steps.
 + Verify repeated fits in single, thread, and process modes with the same seed.
++ Add hyperparameter presets for 18 scikit-learn estimators, including presets for the final estimator in a pipeline.
++ Infer classification or regression from the estimator when `task_type` is omitted.
 
 -----------------------------------------------------------------------------------------------
 

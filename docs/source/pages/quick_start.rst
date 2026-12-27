@@ -115,6 +115,28 @@ and searched ``random_state`` values take precedence. Seed any data preparation
 done outside the search separately, and use an iteration or evaluation limit
 for repeatable stopping.
 
+Built-in hyperparameter presets
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Omit ``param_bounds`` to select a built-in preset. MetaSearchCV infers
+classification or regression from the estimator and can use presets for
+the final estimator of a scikit-learn pipeline.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Classification
+     - Regression
+   * - ``LogisticRegression``, ``RidgeClassifier``, ``LinearSVC``, ``SGDClassifier``
+     - ``Ridge``, ``Lasso``, ``ElasticNet``, ``SGDRegressor``, ``HuberRegressor``, ``LinearSVR``
+   * - ``GaussianNB``, ``MultinomialNB``
+     - ``KernelRidge``, ``PoissonRegressor``
+   * - ``ExtraTreesClassifier``, ``HistGradientBoostingClassifier``
+     - ``ExtraTreesRegressor``, ``HistGradientBoostingRegressor``
+
+Use :func:`metasklearn.core.presets.get_param_bounds` to inspect a preset.
+Pass explicit bounds to customize a preset or tune another estimator.
+
 In this example, we will use `MetaSearchCV` to search for the best hyper-parameters of the SVM model.
 
 .. code-block:: python

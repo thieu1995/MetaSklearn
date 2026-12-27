@@ -10,6 +10,12 @@ metasklearn.core.problem module
    :undoc-members:
    :show-inheritance:
 
+metasklearn.core.presets module
+-------------------------------
+
+.. automodule:: metasklearn.core.presets
+   :members:
+
 metasklearn.core.search module
 ------------------------------
 

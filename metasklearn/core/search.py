@@ -10,9 +10,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from permetrics import RegressionMetric, ClassificationMetric
-from sklearn.base import BaseEstimator
+from sklearn.base import BaseEstimator, is_regressor
 from sklearn.metrics import get_scorer_names
 from mealpy import get_optimizer_by_class, Optimizer
+from metasklearn.core.presets import get_param_bounds
 from metasklearn.core.problem import HyperparameterProblem
 from metasklearn.utils import validation
 from metasklearn.utils.evaluation import _classification_metric_params, get_all_classification_metrics, get_all_regression_metrics
@@ -29,11 +30,13 @@ class MetaSearchCV(BaseEstimator):
         estimator (BaseEstimator):
             The machine learning model to optimize. Must implement scikit-learn's fit/predict interface.
 
-        param_bounds (Mealpy variable or sequence of Mealpy variables):
+        param_bounds (Mealpy variable or sequence of Mealpy variables, optional):
             The bounds of the hyperparameters to optimize.
+            When omitted, use the built-in preset for the estimator.
 
-        task_type (str, default='classification'):
-            The type of task: 'classification' or 'regression'. Determines the evaluation metric used.
+        task_type (str, optional):
+            The type of task: 'classification' or 'regression'. Defaults to regression for
+            scikit-learn regressors and classification otherwise.
 
         optim (str or Optimizer, default='BaseGA'):
             The name of the metaheuristic algorithm to use (from Mealpy), or an Optimizer instance.
@@ -96,7 +99,7 @@ class MetaSearchCV(BaseEstimator):
     SUPPORTED_CLS_METRICS = get_all_classification_metrics()
     SUPPORTED_REG_METRICS = get_all_regression_metrics()
 
-    def __init__(self, estimator, param_bounds, task_type="classification",
+    def __init__(self, estimator, param_bounds=None, task_type=None,
                  optim="BaseGA", optim_params=None,
                  cv=5, scoring=None, seed=None, n_jobs=1, verbose=True,
                  mode='single', n_workers=None, termination=None, shuffle=True, **kwargs):
@@ -124,8 +127,9 @@ class MetaSearchCV(BaseEstimator):
         self._configure_scoring()
 
     def _configure_scoring(self):
-        validation.check_str("task_type", self.task_type, ("classification", "regression"))
-        if self.task_type == "regression":
+        if self.task_type is not None:
+            validation.check_str("task_type", self.task_type, ("classification", "regression"))
+        if self._is_regression:
             self.metric_class = RegressionMetric
             metrics = self.SUPPORTED_REG_METRICS
         else:
@@ -137,6 +141,12 @@ class MetaSearchCV(BaseEstimator):
         self.minmax = "max"
         if not self.sklearn_score:
             self.minmax = metrics[validation.check_str("scoring", self.scoring, metrics)]
+
+    @property
+    def _is_regression(self):
+        if self.task_type is None:
+            return is_regressor(self.estimator)
+        return self.task_type == "regression"
 
     def __setstate__(self, state):
         # Older saved searches stored only scoring_name and kept the fitted optimizer in optim.
@@ -187,9 +197,10 @@ class MetaSearchCV(BaseEstimator):
             MetaSearchCV: The fitted instance.
         """
         self._configure_scoring()
+        param_bounds = get_param_bounds(self.estimator) if self.param_bounds is None else self.param_bounds
         optimizer = self._set_optimizer(self.optim, self.optim_params)
         problem_kwargs = {"log_to": "console" if self.verbose else "None", **self.kwargs}
-        problem = HyperparameterProblem(self.param_bounds, self.minmax, X, y,
+        problem = HyperparameterProblem(param_bounds, self.minmax, X, y,
                                         self.estimator, self.metric_class,
                                         obj_name=self.scoring_name, sklearn_score=self.sklearn_score,
                                         cv=self.cv, n_jobs=self.n_jobs, shuffle=self.shuffle, seed=self.seed,
@@ -255,14 +266,14 @@ class MetaSearchCV(BaseEstimator):
         Returns:
             dict: A dictionary of metric names and their corresponding values.
         """
-        if self.task_type == "regression":
+        if self._is_regression:
             metric_class, default_metrics = RegressionMetric, ("RMSE", "MAE")
         else:
             metric_class, default_metrics = ClassificationMetric, ("AS", "RS")
         y_true = np.asarray(y_true)
         metric = metric_class(y_true, np.asarray(y_pred))
         names = default_metrics if list_metrics is None else list_metrics
-        params = _classification_metric_params(y_true) if self.task_type == "classification" else {}
+        params = _classification_metric_params(y_true) if metric_class is ClassificationMetric else {}
         return metric.get_metrics_by_list_names(names, [params] * len(names))
 
     def scores(self, X, y, list_metrics=None):

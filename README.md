@@ -65,6 +65,36 @@ separately. For repeatable stopping, use an iteration or evaluation limit.
 
 ## 🚀 Quick Start
 
+### Built-in hyperparameter presets
+
+Omit `param_bounds` to use a preset for one of the estimators below. MetaSearchCV
+infers the task from the estimator and uses the final model's preset for a
+scikit-learn pipeline, including its step name in the tuned parameters.
+
+| Classification | Regression |
+| --- | --- |
+| `LogisticRegression`, `RidgeClassifier`, `LinearSVC`, `SGDClassifier` | `Ridge`, `Lasso`, `ElasticNet`, `SGDRegressor`, `HuberRegressor`, `LinearSVR` |
+| `GaussianNB`, `MultinomialNB` | `KernelRidge`, `PoissonRegressor` |
+| `ExtraTreesClassifier`, `HistGradientBoostingClassifier` | `ExtraTreesRegressor`, `HistGradientBoostingRegressor` |
+
+```python
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+from metasklearn import MetaSearchCV
+
+model = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1_000))
+searcher = MetaSearchCV(model, scoring="accuracy", seed=42, optim_params={"epoch": 5, "pop_size": 10})
+searcher.fit(X_train, y_train)
+```
+
+Call `get_param_bounds(model)` to inspect or customize a preset. Pass explicit
+`param_bounds` to tune other estimators or define your own ranges, as shown
+in the SVM examples below. Use nonnegative features with `MultinomialNB`
+and nonnegative targets with a positive sum for `PoissonRegressor`.
+[Complete classification and regression example](examples/exam_estimator_presets.py)
+
 #### 📘 Example with SVM model for regression task
 
 
