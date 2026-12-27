@@ -20,7 +20,8 @@ def main():
         **options,
     ).fit(X_train, y_train)
     print("Logistic regression parameters:", classifier.best_params)
-    probabilities = classifier.best_estimator.predict_proba(X_test)[:, 1]
+    positive_class = list(classifier.classes_).index(1)
+    probabilities = classifier.predict_proba(X_test)[:, positive_class]
     print("Test ROC AUC:", roc_auc_score(y_test, probabilities))
 
     X, y = load_diabetes(return_X_y=True)

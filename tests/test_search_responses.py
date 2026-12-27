@@ -1,0 +1,38 @@
+import numpy as np
+import pytest
+from sklearn.base import is_classifier, is_regressor
+from sklearn.datasets import load_iris
+from sklearn.exceptions import NotFittedError
+from sklearn.linear_model import LogisticRegression, Ridge
+from sklearn.metrics import get_scorer
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.svm import LinearSVC
+
+from metasklearn import MetaSearchCV
+
+
+@pytest.fixture
+def classifier_search():
+    estimator = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000))
+    return MetaSearchCV(estimator, cv=2, seed=7, verbose=False, optim_params={"epoch": 1, "pop_size": 5})
+
+
+def test_predict_proba_delegates_with_class_order(classifier_search):
+    X, encoded_y = load_iris(return_X_y=True)
+    y = np.array(["zebra", "ant", "bear"])[encoded_y]
+
+    assert is_classifier(classifier_search)
+    assert is_regressor(MetaSearchCV(Ridge()))
+    assert hasattr(classifier_search, "predict_proba")
+    assert not hasattr(classifier_search, "classes_")
+    with pytest.raises(NotFittedError):
+        classifier_search.predict_proba(X)
+    assert not hasattr(MetaSearchCV(LinearSVC()), "predict_proba")
+
+    classifier_search.fit(X, y)
+
+    np.testing.assert_array_equal(classifier_search.classes_, classifier_search.best_estimator.classes_)
+    np.testing.assert_allclose(classifier_search.predict_proba(X), classifier_search.best_estimator.predict_proba(X))
+    scorer = get_scorer("neg_log_loss")
+    assert scorer(classifier_search, X, y) == pytest.approx(scorer(classifier_search.best_estimator, X, y))

@@ -12,11 +12,26 @@ import pandas as pd
 from permetrics import RegressionMetric, ClassificationMetric
 from sklearn.base import BaseEstimator, is_regressor
 from sklearn.metrics import get_scorer_names
+from sklearn.utils.metaestimators import available_if
+from sklearn.utils.validation import check_is_fitted
 from mealpy import get_optimizer_by_class, Optimizer
 from metasklearn.core.presets import get_param_bounds
 from metasklearn.core.problem import HyperparameterProblem
 from metasklearn.utils import validation
 from metasklearn.utils.evaluation import _classification_metric_params, get_all_classification_metrics, get_all_regression_metrics
+
+try:
+    from sklearn.utils import get_tags
+except ImportError:
+    get_tags = None  # scikit-learn before 1.6
+
+
+def _estimator_has(method):
+    def check(search):
+        estimator = search.estimator if search.best_estimator is None else search.best_estimator
+        return hasattr(estimator, method)
+
+    return check
 
 
 class MetaSearchCV(BaseEstimator):
@@ -148,6 +163,24 @@ class MetaSearchCV(BaseEstimator):
             return is_regressor(self.estimator)
         return self.task_type == "regression"
 
+    @property
+    def _estimator_type(self):
+        return getattr(self.estimator, "_estimator_type", None)
+
+    if get_tags is not None:
+        def __sklearn_tags__(self):
+            tags = super().__sklearn_tags__()
+            estimator_tags = get_tags(self.estimator)
+            tags.estimator_type = estimator_tags.estimator_type
+            tags.classifier_tags = estimator_tags.classifier_tags
+            tags.regressor_tags = estimator_tags.regressor_tags
+            tags.input_tags.pairwise = estimator_tags.input_tags.pairwise
+            tags.input_tags.sparse = estimator_tags.input_tags.sparse
+            return tags
+
+    def __sklearn_is_fitted__(self):
+        return self.best_estimator is not None
+
     def __setstate__(self, state):
         # Older saved searches stored only scoring_name and kept the fitted optimizer in optim.
         state.setdefault("scoring", state.get("scoring_name"))
@@ -234,6 +267,21 @@ class MetaSearchCV(BaseEstimator):
         if self.best_params is None or self.best_estimator is None:
             raise ValueError(f"Model is not trained, please call the fit() function.")
         return self.best_estimator.predict(X)
+
+    @property
+    def classes_(self):
+        """Class labels in the order used by the fitted classifier."""
+        check_is_fitted(self)
+        return self.best_estimator.classes_
+
+    @available_if(_estimator_has("predict_proba"))
+    def predict_proba(self, X):
+        """Return probabilities from the fitted estimator when supported.
+
+        For single-output classification, columns follow ``classes_``.
+        """
+        check_is_fitted(self)
+        return self.best_estimator.predict_proba(X)
 
     def score(self, X, y):
         """

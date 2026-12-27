@@ -192,6 +192,14 @@ In this example, we will use `MetaSearchCV` to search for the best hyper-paramet
 
 Please check out the examples for more details on how to use the `MetaSearchCV` class.
 
+Predicted class probabilities
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+After fitting a classifier that supports probabilities, call
+``searcher.predict_proba(X_test)``. The output columns follow
+``searcher.classes_`` for a single target. You can also pass the fitted
+search to scikit-learn scorers that use class probabilities.
+
 .. toctree::
    :maxdepth: 4
 

@@ -5,6 +5,7 @@
 + Verify repeated fits in single, thread, and process modes with the same seed.
 + Add hyperparameter presets for 18 scikit-learn estimators, including presets for the final estimator in a pipeline.
 + Infer classification or regression from the estimator when `task_type` is omitted.
++ Expose `predict_proba` and `classes_` for compatible classifiers and propagate estimator type to scikit-learn.
 
 -----------------------------------------------------------------------------------------------
 
