@@ -49,3 +49,21 @@ def test_predict_log_proba_delegates_to_fitted_estimator(classifier_search):
     log_probabilities = classifier_search.predict_log_proba(X)
     np.testing.assert_allclose(log_probabilities, classifier_search.best_estimator.predict_log_proba(X))
     np.testing.assert_allclose(np.exp(log_probabilities), classifier_search.predict_proba(X))
+
+
+def test_decision_function_supports_margin_based_scorers():
+    X, y = load_iris(return_X_y=True)
+    X, y = X[y < 2], y[y < 2]
+    search = MetaSearchCV(
+        make_pipeline(StandardScaler(), LinearSVC(dual=False)),
+        cv=2, seed=7, verbose=False, optim_params={"epoch": 1, "pop_size": 5},
+    )
+    with pytest.raises(NotFittedError):
+        search.decision_function(X)
+    assert not hasattr(MetaSearchCV(Ridge()), "decision_function")
+
+    search.fit(X, y)
+
+    np.testing.assert_allclose(search.decision_function(X), search.best_estimator.decision_function(X))
+    scorer = get_scorer("roc_auc")
+    assert scorer(search, X, y) == pytest.approx(scorer(search.best_estimator, X, y))

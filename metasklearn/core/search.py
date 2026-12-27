@@ -289,6 +289,12 @@ class MetaSearchCV(BaseEstimator):
         check_is_fitted(self)
         return self.best_estimator.predict_log_proba(X)
 
+    @available_if(_estimator_has("decision_function"))
+    def decision_function(self, X):
+        """Return decision scores from the fitted estimator when supported."""
+        check_is_fitted(self)
+        return self.best_estimator.decision_function(X)
+
     def score(self, X, y):
         """
         Computes the score of the model on the given data.

@@ -204,6 +204,14 @@ Call ``searcher.predict_log_proba(X_test)`` for log-probabilities when the
 underlying classifier provides that method, for example when using
 ``LogisticRegression``.
 
+Decision scores
+~~~~~~~~~~~~~~~
+
+For margin-based classifiers such as ``LinearSVC``, use
+``searcher.decision_function(X_test)`` to obtain the fitted model's decision
+scores. For binary classification, a scorer such as ``roc_auc_score`` can use
+these scores directly to evaluate ranking performance.
+
 .. toctree::
    :maxdepth: 4
 

@@ -7,6 +7,7 @@
 + Infer classification or regression from the estimator when `task_type` is omitted.
 + Expose `predict_proba` and `classes_` for compatible classifiers and propagate estimator type to scikit-learn.
 + Add `predict_log_proba` for estimators that provide class log-probabilities.
++ Add `decision_function` for models such as LinearSVC that provide margins.
 
 -----------------------------------------------------------------------------------------------
 
