@@ -4,7 +4,7 @@
 #       Github: https://github.com/thieu1995        %                         
 # --------------------------------------------------%
 
-__version__ = "1.0.0.dev0"
+__version__ = "1.0.0"
 
 from mealpy import (IntegerVar, FloatVar, StringVar, BinaryVar, BoolVar,
                     PermutationVar, CategoricalVar, SequenceVar, TransferBinaryVar, TransferBoolVar)

@@ -11,6 +11,7 @@ from numbers import Integral
 from tempfile import TemporaryDirectory
 
 import numpy as np
+from sklearn import config_context, get_config
 from sklearn.base import clone, is_classifier
 from sklearn.metrics import check_scoring
 from sklearn.model_selection import check_cv, cross_validate
@@ -153,10 +154,12 @@ class HyperparameterProblem(Problem):
         storage = TemporaryDirectory(prefix="metasklearn-cv-") if use_processes else nullcontext()
         with storage as directory:
             self._evaluations = _ProcessEvaluations(directory) if use_processes else []
+            self._sklearn_config = get_config()
             try:
                 yield self._evaluations
             finally:
                 self._evaluations = None
+                self._sklearn_config = None
 
     def _get_sklearn_score(self, estimator=None, *, candidate=None):
         """
@@ -217,8 +220,11 @@ class HyperparameterProblem(Problem):
         Returns:
             float: The evaluation score for the given configuration.
         """
-        params = self.decode_solution(x)
-        estimator = self._make_estimator(params)
-        if getattr(self, "_evaluations", None) is None:
-            return self.get_obj_score_(estimator)
-        return self.get_obj_score_(estimator, candidate=(np.asarray(x).copy(), params))
+        # Mealpy's executors do not propagate scikit-learn's thread-local settings.
+        config = getattr(self, "_sklearn_config", None) or {}
+        with config_context(**config):
+            params = self.decode_solution(x)
+            estimator = self._make_estimator(params)
+            if getattr(self, "_evaluations", None) is None:
+                return self.get_obj_score_(estimator)
+            return self.get_obj_score_(estimator, candidate=(np.asarray(x).copy(), params))

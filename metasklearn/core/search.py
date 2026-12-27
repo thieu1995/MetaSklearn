@@ -68,6 +68,7 @@ class MetaSearchCV(BaseEstimator):
 
         optim (str or Optimizer, default='BaseGA'):
             The name of the metaheuristic algorithm to use (from Mealpy), or an Optimizer instance.
+            Each fit copies an optimizer instance and stores the fitted copy in ``optimizer_``.
 
         optim_params (dict, optional):
             Dictionary of additional parameters passed to the optimizer (e.g., pop_size, epoch, etc.).
@@ -93,7 +94,10 @@ class MetaSearchCV(BaseEstimator):
             Whether to display logs and progress during optimization.
 
         mode (str, default='single'):
-            Execution mode for the optimizer: 'single', 'swarm', 'thread', or 'process'.
+            Optimizer execution mode. 'single' and 'swarm' run sequentially. 'thread' and
+            'process' evaluate candidates in parallel when the optimizer supports them.
+            Mealpy uses 'single' for unsupported parallel modes. See ``optimizer_.mode``
+            for the effective mode after fitting.
 
         n_workers (int, optional):
             Number of parallel workers used by the optimizer in threaded or multiprocessing mode.

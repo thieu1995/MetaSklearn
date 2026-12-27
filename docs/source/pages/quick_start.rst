@@ -108,12 +108,38 @@ We provide many scaler classes that you can select and make a combination of tra
 `Searcher` class
 ----------------
 
-Set ``seed`` to reproduce a search with the same data, versions, and search
-settings. It controls Mealpy, shuffled cross-validation folds, and unset
-``random_state`` parameters on the estimator and its nested steps. Explicit
-and searched ``random_state`` values take precedence. Seed any data preparation
-done outside the search separately, and use an iteration or evaluation limit
-for repeatable stopping.
+Reproducibility and parallel execution
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Set ``seed`` to control Mealpy, shuffled folds generated from an integer
+``cv``, and unset ``random_state`` parameters on the estimator and its nested
+steps. Explicit and searched ``random_state`` values take precedence. Set a
+seed on any stochastic custom splitter and seed preprocessing outside the
+search separately. To repeat a search, keep the data, library versions,
+optimizer mode, and search settings the same. Use repeatable estimators and
+scorers, and choose an iteration or evaluation limit for repeatable stopping.
+
+Each ``fit`` starts a new search and replaces the fitted results. You can pass
+the same Mealpy optimizer object to several searches. Each fit copies that
+object and stores the fitted copy in ``optimizer_``.
+
+The ``single`` and ``swarm`` modes run candidate evaluations sequentially.
+Mealpy applies updates during a ``single`` iteration and batches updates in
+``swarm`` mode. For algorithms that support parallel evaluation, use
+``mode="thread"`` or ``mode="process"`` and set ``n_workers``. Mealpy falls
+back to ``single`` for optimizers that disable parallel evaluation, such as
+``OriginalPSO``. Read ``searcher.optimizer_.mode`` to see the mode used.
+
+``n_jobs`` controls cross-validation within each candidate. Start with
+``n_jobs=1`` when using optimizer workers to avoid competing worker pools.
+Worker evaluations use the scikit-learn configuration active when calling
+``fit``, including metadata routing in versions that support it. Process
+mode requires picklable inputs. Define custom scorer functions at module
+scope and start the search inside an ``if __name__ == "__main__":`` block
+when running a script.
+
+Run ``python -m examples.exam_parallel_search`` from a source checkout to
+repeat a seeded process-mode search and compare its per-fold results.
 
 Grouped, time-series, and predefined cross-validation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

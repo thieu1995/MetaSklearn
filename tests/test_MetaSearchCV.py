@@ -152,10 +152,16 @@ def test_multiclass_permetrics_search_and_evaluate():
 
 
 @pytest.mark.parametrize(
-    "mode, n_workers, n_jobs, scoring",
-    [("single", None, 2, "accuracy"), ("thread", 2, 1, "AS"), ("process", 2, 1, "accuracy")],
+    "optim, mode, n_workers, n_jobs, scoring, effective_mode",
+    [
+        ("BaseGA", "single", None, 2, "accuracy", "single"),
+        ("OriginalGWO", "swarm", None, 1, "accuracy", "swarm"),
+        ("OriginalDE", "thread", 2, 1, "AS", "thread"),
+        ("BaseGA", "process", 2, 1, "accuracy", "process"),
+        ("OriginalPSO", "process", 2, 1, "accuracy", "single"),
+    ],
 )
-def test_same_seed_reproduces_search_and_refit(sample_data, mode, n_workers, n_jobs, scoring):
+def test_same_seed_reproduces_search_and_refit(sample_data, optim, mode, n_workers, n_jobs, scoring, effective_mode):
     X, y = sample_data
     estimator = Pipeline([
         ("quantiles", QuantileTransformer(n_quantiles=10, subsample=50, random_state=17)),
@@ -163,12 +169,20 @@ def test_same_seed_reproduces_search_and_refit(sample_data, mode, n_workers, n_j
     ])
     settings = dict(
         param_bounds=[IntegerVar(lb=1, ub=6, name="model__max_depth")],
-        optim_params={"epoch": 2, "pop_size": 5}, cv=3, scoring=scoring,
-        seed=np.int64(0), verbose=False, mode=mode, n_workers=n_workers, n_jobs=n_jobs,
+        cv=3, scoring=scoring, seed=np.int64(0), verbose=False, mode=mode, n_workers=n_workers, n_jobs=n_jobs,
     )
-    one = MetaSearchCV(estimator, **settings).fit(X, y)
-    two = MetaSearchCV(estimator, **settings).fit(X, y)
+    one = MetaSearchCV(estimator, optim=optim, optim_params={"epoch": 2, "pop_size": 5}, **settings).fit(X, y)
+    fitted_optimizer = one.optimizer_
+    fitted_problem = fitted_optimizer.problem
+    fitted_history = fitted_optimizer.history
+    two = MetaSearchCV(estimator, optim=fitted_optimizer, **settings).fit(X, y)
 
+    assert one.mode == two.mode == mode
+    assert one.optimizer_.mode == two.optimizer_.mode == effective_mode
+    assert two.optimizer_ is not fitted_optimizer
+    assert two.optimizer_.problem is not fitted_problem
+    assert fitted_optimizer.problem is fitted_problem
+    assert fitted_optimizer.history is fitted_history
     assert estimator.named_steps["model"].random_state is None
     assert one.best_estimator.named_steps["model"].random_state == 0
     assert one.best_estimator.named_steps["quantiles"].random_state == 17
@@ -182,6 +196,7 @@ def test_same_seed_reproduces_search_and_refit(sample_data, mode, n_workers, n_j
         np.testing.assert_array_equal(one.cv_results_[key], two.cv_results_[key])
 
     one.fit(X, y)
+    assert one.optimizer_ is not fitted_optimizer
     np.testing.assert_array_equal(one.loss_train, two.loss_train)
     np.testing.assert_array_equal(one.predict(X), two.predict(X))
 

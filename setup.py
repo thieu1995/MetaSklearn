@@ -42,7 +42,7 @@ setuptools.setup(
               "metaheuristic optimization", "scikit-learn", "sklearn", "grid search",
               "random search", "Bayesian optimization", "hyperparameter search", "nature-inspired algorithms",
               "classification", "regression", "supervised learning", "generalization",
-              "optimization algorithms", "model selection", "Cross-validation"
+              "optimization algorithms", "model selection", "Cross-validation",
               "Genetic algorithm (GA)", "Particle swarm optimization (PSO)", "Ant colony optimization (ACO)",
               "Differential evolution (DE)", "Simulated annealing", "Grey wolf optimizer (GWO)",
               "Whale Optimization Algorithm (WOA)", "automl", "parameter search", "mealpy", "search algorithm",
@@ -54,7 +54,7 @@ setuptools.setup(
         'Documentation': 'https://metasklearn.readthedocs.io/',
         'Source Code': 'https://github.com/thieu1995/MetaSklearn',
         'Bug Tracker': 'https://github.com/thieu1995/MetaSklearn/issues',
-        'Change Log': 'https://github.com/thieu1995/MetaSklearn/blob/main/ChangeLog.md',
+        'Release Notes': 'https://github.com/thieu1995/MetaSklearn/releases',
         'Forum': 'https://t.me/+fRVCJGuGJg1mNDg1',
     },
     packages=setuptools.find_packages(exclude=['tests*', 'examples*']),
