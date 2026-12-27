@@ -5,6 +5,7 @@
 # --------------------------------------------------%
 
 from copy import deepcopy
+from inspect import signature
 from numbers import Integral
 
 import numpy as np
@@ -15,6 +16,9 @@ from sklearn.utils import indexable
 from mealpy import Problem
 
 from metasklearn.utils.evaluation import _score_predictions
+
+
+_CV_FIT_PARAMETER = "params" if "params" in signature(cross_val_score).parameters else "fit_params"
 
 
 class HyperparameterProblem(Problem):
@@ -39,7 +43,7 @@ class HyperparameterProblem(Problem):
 
     def __init__(self, bounds=None, minmax="max", X=None, y=None, estimator=None, metric_class=None,
                  obj_name=None, sklearn_score=None, cv=None, n_jobs=None, shuffle=True, seed=None,
-                 groups=None, **kwargs):
+                 groups=None, fit_params=None, **kwargs):
         """
         Initializes the HyperparameterProblem instance.
 
@@ -57,6 +61,7 @@ class HyperparameterProblem(Problem):
             shuffle: Whether to shuffle the data when cv is an integer.
             seed: The random seed for the bounds, shuffled folds and unset estimator random states.
             groups: Group labels for a group-aware cross-validation splitter.
+            fit_params: Parameters forwarded to the estimator when fitting each fold.
             **kwargs: Additional arguments for the parent class.
         """
         self.estimator = estimator
@@ -64,6 +69,7 @@ class HyperparameterProblem(Problem):
         self.y = y
         self.metric_class = metric_class
         self.obj_name = obj_name
+        self.fit_params = fit_params
 
         if sklearn_score:
             self.get_obj_score_ = self._get_sklearn_score
@@ -143,9 +149,7 @@ class HyperparameterProblem(Problem):
         """
         estimator = self._make_estimator() if estimator is None else estimator
         error_score = "raise" if callable(self.obj_name) else np.nan
-        scores = cross_val_score(estimator, self.X, self.y,
-                                 cv=self.kf, scoring=self.obj_name, n_jobs=self.n_jobs, error_score=error_score)
-        return np.mean(scores)
+        return np.mean(self._cross_val_scores(estimator, self.obj_name, error_score=error_score))
 
     def _get_custom_score(self, estimator=None):
         """
@@ -157,9 +161,15 @@ class HyperparameterProblem(Problem):
         estimator = self._make_estimator() if estimator is None else estimator
         # Mealpy applies the metric's optimization direction to the raw score.
         scorer = make_scorer(_score_predictions, metric_class=self.metric_class, metric_name=self.obj_name)
-        scores = cross_val_score(estimator, self.X, self.y, cv=self.kf, scoring=scorer,
-                                 n_jobs=self.n_jobs, error_score="raise")
-        return np.mean(scores)
+        return np.mean(self._cross_val_scores(estimator, scorer, error_score="raise"))
+
+    def _cross_val_scores(self, estimator, scorer, *, error_score):
+        fit_params = getattr(self, "fit_params", None)  # Older saved searches have no fit parameters.
+        options = {_CV_FIT_PARAMETER: fit_params} if fit_params else {}
+        return cross_val_score(
+            estimator, self.X, self.y, cv=self.kf, scoring=scorer, n_jobs=self.n_jobs,
+            error_score=error_score, **options,
+        )
 
     def obj_func(self, x):
         """

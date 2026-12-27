@@ -223,7 +223,7 @@ class MetaSearchCV(BaseEstimator):
             return optim
         raise TypeError("`optim` must be a Mealpy optimizer name or instance.")
 
-    def fit(self, X, y, *, groups=None):
+    def fit(self, X, y, *, groups=None, **fit_params):
         """
         Fits the model using the provided data and performs hyperparameter optimization.
 
@@ -231,6 +231,8 @@ class MetaSearchCV(BaseEstimator):
             X: The feature matrix.
             y: The target vector.
             groups: Group labels when using a group-aware cv splitter.
+            **fit_params: Parameters such as sample weights for the estimator's fit method.
+                scikit-learn slices sample-aligned parameters for each training fold.
 
         Returns:
             MetaSearchCV: The fitted instance.
@@ -243,12 +245,12 @@ class MetaSearchCV(BaseEstimator):
                                         self.estimator, self.metric_class,
                                         obj_name=self.scoring_name, sklearn_score=self.sklearn_score,
                                         cv=self.cv, n_jobs=self.n_jobs, shuffle=self.shuffle, seed=self.seed,
-                                        groups=groups,
+                                        groups=groups, fit_params=fit_params,
                                         **problem_kwargs)
         best = optimizer.solve(problem, mode=self.mode, n_workers=self.n_workers, termination=self.termination, seed=problem.seed)
         best_params = problem.decode_solution(best.solution)
         best_estimator = problem._make_estimator(best_params)
-        best_estimator.fit(X, y)
+        best_estimator.fit(X, y, **fit_params)
 
         self.optimizer_ = optimizer
         self.problem = problem

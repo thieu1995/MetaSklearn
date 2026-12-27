@@ -137,6 +137,16 @@ prediction loss, use ``make_scorer(loss, greater_is_better=False)``; in this
 case, ``best_score`` is the negative mean cross-validation loss. Define
 custom scorer functions at module scope when using process mode or saving a search.
 
+Passing sample weights and other fit parameters
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Pass estimator fit parameters as keyword arguments to ``searcher.fit``.
+For example, use ``searcher.fit(X, y, sample_weight=weights)`` for a model
+that accepts sample weights. With default scikit-learn configuration, use
+the step prefix for a pipeline, such as ``ridge__sample_weight=weights``.
+The array is sliced to each fold's training rows and the full array is
+passed when the winning estimator is refit on all rows.
+
 Built-in hyperparameter presets
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

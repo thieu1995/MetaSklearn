@@ -1,0 +1,49 @@
+import numpy as np
+import pytest
+from sklearn import config_context, get_config
+from sklearn.base import clone
+from sklearn.datasets import load_diabetes
+from sklearn.linear_model import Ridge
+from sklearn.model_selection import GroupKFold
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+from metasklearn import MetaSearchCV
+
+
+@pytest.mark.parametrize("scoring", ["RMSE", "neg_mean_squared_error"])
+def test_pipeline_fit_parameters_are_sliced_per_fold_and_used_for_refit(scoring):
+    X, y = load_diabetes(return_X_y=True)
+    X, y = X[:60], y[:60]
+    weights = np.linspace(1, 7, len(y))
+    groups = np.repeat(np.arange(6), 10)
+    model = make_pipeline(StandardScaler(), Ridge())
+    search = MetaSearchCV(
+        model, cv=GroupKFold(n_splits=3), scoring=scoring,
+        seed=7, verbose=False, optim_params={"epoch": 1, "pop_size": 5},
+    ).fit(X, y, groups=groups, ridge__sample_weight=weights)
+
+    fold_scores = []
+    for train, test in search.problem.kf.split(X, y):
+        fold_model = clone(search.best_estimator).fit(X[train], y[train], ridge__sample_weight=weights[train])
+        mse = np.mean((y[test] - fold_model.predict(X[test])) ** 2)
+        fold_scores.append(np.sqrt(mse) if scoring == "RMSE" else -mse)
+    assert search.best_score == pytest.approx(np.mean(fold_scores))
+
+    expected = clone(search.best_estimator).fit(X, y, ridge__sample_weight=weights)
+    np.testing.assert_allclose(search.predict(X), expected.predict(X))
+    unweighted = clone(search.best_estimator).fit(X, y)
+    assert not np.allclose(search.predict(X), unweighted.predict(X))
+
+
+@pytest.mark.skipif("enable_metadata_routing" not in get_config(), reason="scikit-learn metadata routing is unavailable")
+def test_sample_weight_with_metadata_routing():
+    X, y = load_diabetes(return_X_y=True)
+    X, y = X[:40], y[:40]
+    weights = np.linspace(1, 3, len(y))
+    with config_context(enable_metadata_routing=True):
+        model = Ridge().set_fit_request(sample_weight=True)
+        search = MetaSearchCV(model, cv=2, seed=7, verbose=False, optim_params={"epoch": 1, "pop_size": 5})
+        search.fit(X, y, sample_weight=weights)
+        expected = clone(search.best_estimator).fit(X, y, sample_weight=weights)
+    np.testing.assert_allclose(search.predict(X), expected.predict(X))
