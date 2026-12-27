@@ -23,6 +23,7 @@ def main():
     positive_class = list(classifier.classes_).index(1)
     probabilities = classifier.predict_proba(X_test)[:, positive_class]
     print("Test ROC AUC:", roc_auc_score(y_test, probabilities))
+    print("Log-probabilities for the first test row:", classifier.predict_log_proba(X_test[:1])[0])
 
     X, y = load_diabetes(return_X_y=True)
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)

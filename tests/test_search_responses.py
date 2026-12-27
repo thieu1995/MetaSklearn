@@ -36,3 +36,16 @@ def test_predict_proba_delegates_with_class_order(classifier_search):
     np.testing.assert_allclose(classifier_search.predict_proba(X), classifier_search.best_estimator.predict_proba(X))
     scorer = get_scorer("neg_log_loss")
     assert scorer(classifier_search, X, y) == pytest.approx(scorer(classifier_search.best_estimator, X, y))
+
+
+def test_predict_log_proba_delegates_to_fitted_estimator(classifier_search):
+    X, y = load_iris(return_X_y=True)
+    with pytest.raises(NotFittedError):
+        classifier_search.predict_log_proba(X)
+    assert not hasattr(MetaSearchCV(LinearSVC()), "predict_log_proba")
+
+    classifier_search.fit(X, y)
+
+    log_probabilities = classifier_search.predict_log_proba(X)
+    np.testing.assert_allclose(log_probabilities, classifier_search.best_estimator.predict_log_proba(X))
+    np.testing.assert_allclose(np.exp(log_probabilities), classifier_search.predict_proba(X))

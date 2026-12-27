@@ -200,6 +200,10 @@ After fitting a classifier that supports probabilities, call
 ``searcher.classes_`` for a single target. You can also pass the fitted
 search to scikit-learn scorers that use class probabilities.
 
+Call ``searcher.predict_log_proba(X_test)`` for log-probabilities when the
+underlying classifier provides that method, for example when using
+``LogisticRegression``.
+
 .. toctree::
    :maxdepth: 4
 
