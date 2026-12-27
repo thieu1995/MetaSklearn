@@ -15,6 +15,7 @@
 + Expose `inverse_transform` when the fitted estimator provides an inverse mapping.
 + Use probabilities or binary decision scores for PerMetrics probability and ranking metrics during search and evaluation.
 + Expose `score_samples` and allow fitting and scoring without targets for estimators such as KernelDensity.
++ Add `refit=False` for searches without a final fit and scikit-learn-style `best_params_`, `best_score_` and `best_estimator_` attributes.
 
 -----------------------------------------------------------------------------------------------
 

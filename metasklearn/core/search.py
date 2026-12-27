@@ -34,6 +34,8 @@ except ImportError:
 
 def _estimator_has(method):
     def check(search):
+        if not search.refit or (search.best_params is not None and search.best_estimator is None):
+            return False
         estimator = search.estimator if search.best_estimator is None else search.best_estimator
         return hasattr(estimator, method)
 
@@ -97,6 +99,10 @@ class MetaSearchCV(BaseEstimator):
         shuffle (bool, default=True):
             Whether to shuffle samples before assigning folds when cv is an integer.
 
+        refit (bool, default=True):
+            Fit the estimator with the selected parameters on all the input data.
+            Set to False to keep the search results without fitting a final model.
+
         **kwargs:
             Additional keyword arguments passed to the internal problem definition.
 
@@ -105,7 +111,8 @@ class MetaSearchCV(BaseEstimator):
             The best hyperparameter configuration found during optimization.
 
         best_estimator (BaseEstimator):
-            A clone of the input estimator trained with the best-found parameters.
+            A clone of the input estimator trained with the best-found parameters,
+            or None when refit is disabled.
 
         best_score (float):
             The best evaluation score achieved during optimization.
@@ -129,7 +136,7 @@ class MetaSearchCV(BaseEstimator):
     def __init__(self, estimator, param_bounds=None, task_type=None,
                  optim="BaseGA", optim_params=None,
                  cv=5, scoring=None, seed=None, n_jobs=1, verbose=True,
-                 mode='single', n_workers=None, termination=None, shuffle=True, **kwargs):
+                 mode='single', n_workers=None, termination=None, shuffle=True, refit=True, **kwargs):
         self.estimator = estimator
         self.param_bounds = param_bounds
         self.task_type = task_type
@@ -144,6 +151,7 @@ class MetaSearchCV(BaseEstimator):
         self.n_workers = n_workers
         self.termination = termination
         self.shuffle = shuffle
+        self.refit = refit
 
         self.best_params = None
         self.best_estimator = None
@@ -191,12 +199,13 @@ class MetaSearchCV(BaseEstimator):
             return tags
 
     def __sklearn_is_fitted__(self):
-        return self.best_estimator is not None
+        return self.best_params is not None
 
     def __setstate__(self, state):
         # Older saved searches stored only scoring_name and kept the fitted optimizer in optim.
         state.setdefault("scoring", state.get("scoring_name"))
         state.setdefault("shuffle", True)
+        state.setdefault("refit", True)
         if state.get("problem") is not None:
             state.setdefault("optimizer_", state["optim"])
         super().__setstate__(state)
@@ -244,6 +253,8 @@ class MetaSearchCV(BaseEstimator):
         Returns:
             MetaSearchCV: The fitted instance.
         """
+        if not isinstance(self.refit, (bool, np.bool_)):
+            raise ValueError("refit must be True or False.")
         self._configure_scoring()
         param_bounds = get_param_bounds(self.estimator) if self.param_bounds is None else self.param_bounds
         optimizer = self._set_optimizer(self.optim, self.optim_params)
@@ -256,11 +267,13 @@ class MetaSearchCV(BaseEstimator):
                                         **problem_kwargs)
         best = optimizer.solve(problem, mode=self.mode, n_workers=self.n_workers, termination=self.termination, seed=problem.seed)
         best_params = problem.decode_solution(best.solution)
-        best_estimator = problem._make_estimator(best_params)
-        if y is None:
-            best_estimator.fit(X, **fit_params)
-        else:
-            best_estimator.fit(X, y, **fit_params)
+        best_estimator = None
+        if self.refit:
+            best_estimator = problem._make_estimator(best_params)
+            if y is None:
+                best_estimator.fit(X, **fit_params)
+            else:
+                best_estimator.fit(X, y, **fit_params)
 
         self.optimizer_ = optimizer
         self.problem = problem
@@ -270,6 +283,26 @@ class MetaSearchCV(BaseEstimator):
         self.loss_train = optimizer.history.list_global_best_fit
         self.n_splits_ = problem.kf.get_n_splits()
         return self
+
+    @property
+    def best_params_(self):
+        """Selected hyperparameters after a completed search."""
+        check_is_fitted(self)
+        return self.best_params
+
+    @property
+    def best_score_(self):
+        """Cross-validation score of the selected hyperparameters."""
+        check_is_fitted(self)
+        return self.best_score
+
+    @property
+    def best_estimator_(self):
+        """Selected estimator fitted on all the data when refit is enabled."""
+        check_is_fitted(self)
+        if self.best_estimator is None:
+            raise AttributeError("best_estimator_ is available after fitting with refit=True.")
+        return self.best_estimator
 
     @available_if(_estimator_has("predict"))
     def predict(self, X):
@@ -285,15 +318,12 @@ class MetaSearchCV(BaseEstimator):
         Raises:
             ValueError: If the model is not trained.
         """
-        if self.best_params is None or self.best_estimator is None:
-            raise ValueError(f"Model is not trained, please call the fit() function.")
-        return self.best_estimator.predict(X)
+        return self.best_estimator_.predict(X)
 
     @property
     def classes_(self):
         """Class labels in the order used by the fitted classifier."""
-        check_is_fitted(self)
-        return self.best_estimator.classes_
+        return self.best_estimator_.classes_
 
     @available_if(_estimator_has("predict_proba"))
     def predict_proba(self, X):
@@ -301,39 +331,34 @@ class MetaSearchCV(BaseEstimator):
 
         For single-output classification, columns follow ``classes_``.
         """
-        check_is_fitted(self)
-        return self.best_estimator.predict_proba(X)
+        return self.best_estimator_.predict_proba(X)
 
     @available_if(_estimator_has("predict_log_proba"))
     def predict_log_proba(self, X):
         """Return log-probabilities from the fitted estimator when supported."""
-        check_is_fitted(self)
-        return self.best_estimator.predict_log_proba(X)
+        return self.best_estimator_.predict_log_proba(X)
 
     @available_if(_estimator_has("decision_function"))
     def decision_function(self, X):
         """Return decision scores from the fitted estimator when supported."""
-        check_is_fitted(self)
-        return self.best_estimator.decision_function(X)
+        return self.best_estimator_.decision_function(X)
 
     @available_if(_estimator_has("transform"))
     def transform(self, X):
         """Transform features with the fitted estimator when supported."""
-        check_is_fitted(self)
-        return self.best_estimator.transform(X)
+        return self.best_estimator_.transform(X)
 
     @available_if(_estimator_has("inverse_transform"))
     def inverse_transform(self, X):
         """Map transformed features back with the fitted estimator when supported."""
-        check_is_fitted(self)
-        return self.best_estimator.inverse_transform(X)
+        return self.best_estimator_.inverse_transform(X)
 
     @available_if(_estimator_has("score_samples"))
     def score_samples(self, X):
         """Return the fitted estimator's score for each sample of X."""
-        check_is_fitted(self)
-        return self.best_estimator.score_samples(X)
+        return self.best_estimator_.score_samples(X)
 
+    @available_if(_estimator_has("score"))
     def score(self, X, y=None):
         """
         Computes the score of the model on the given data.
@@ -348,11 +373,10 @@ class MetaSearchCV(BaseEstimator):
         Raises:
             ValueError: If the model is not trained.
         """
-        if self.best_params is None or self.best_estimator is None:
-            raise ValueError(f"Model is not trained, please call the fit() function.")
+        estimator = self.best_estimator_
         if y is None:
-            return self.best_estimator.score(X)
-        return self.best_estimator.score(X, y)
+            return estimator.score(X)
+        return estimator.score(X, y)
 
     def evaluate(self, y_true, y_pred, list_metrics=None):
         """
@@ -390,6 +414,7 @@ class MetaSearchCV(BaseEstimator):
         Returns:
             dict: A dictionary of metric names and their corresponding values.
         """
+        estimator = self.best_estimator_
         if self._is_regression or list_metrics is None:
             return self.evaluate(y, self.predict(X), list_metrics)
 
@@ -398,10 +423,9 @@ class MetaSearchCV(BaseEstimator):
         if not response_names:
             return self.evaluate(y, self.predict(X), names)
 
-        check_is_fitted(self)
         label_names = [name for name in names if name not in _CLASS_RESPONSE_METRICS]
         scores = self.evaluate(y, self.predict(X), label_names) if label_names else {}
-        scores.update(_score_class_responses(self.best_estimator, X, y, response_names))
+        scores.update(_score_class_responses(estimator, X, y, response_names))
         return {name: scores[name] for name in names}
 
     def save_convergence(self, save_path="history", filename="convergence.csv"):
@@ -448,9 +472,9 @@ class MetaSearchCV(BaseEstimator):
         save_path : saved path (relative path, consider from current executed script path)
         filename : name of the file, needs to have ".csv" extension
         """
-        Path(save_path).mkdir(parents=True, exist_ok=True)
         y_pred = self.predict(X)
         data = {"y_true": np.atleast_1d(np.asarray(y_true).squeeze()), "y_pred": np.atleast_1d(np.asarray(y_pred).squeeze())}
+        Path(save_path).mkdir(parents=True, exist_ok=True)
         pd.DataFrame(data).to_csv(f"{save_path}/{filename}", index=False)
 
     def save_model(self, save_path="history", filename="network.pkl"):

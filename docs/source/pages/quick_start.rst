@@ -152,6 +152,20 @@ requests explicitly. For example, with ``Ridge`` and default estimator
 scoring, use ``Ridge().set_fit_request(sample_weight=True).set_score_request(sample_weight=False)``
 to apply the sample weights during fitting and use an unweighted validation score.
 
+Search without a final refit
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Set ``refit=False`` to select hyperparameters using cross-validation and skip
+training on the full dataset. After ``fit``, use ``best_params_`` to configure
+an estimator for training separately and ``best_score_`` to inspect the
+selected cross-validation score. The prediction and transformation methods
+require a final fitted model.
+
+With the default ``refit=True``, ``best_estimator_`` returns the fitted
+model. The existing ``best_params``, ``best_score`` and ``best_estimator``
+attributes are also available. From a source checkout, run
+``python -m examples.exam_skip_refit`` to try the manual fit workflow.
+
 Built-in hyperparameter presets
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
