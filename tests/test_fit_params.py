@@ -42,8 +42,14 @@ def test_sample_weight_with_metadata_routing():
     X, y = X[:40], y[:40]
     weights = np.linspace(1, 3, len(y))
     with config_context(enable_metadata_routing=True):
-        model = Ridge().set_fit_request(sample_weight=True)
+        model = Ridge().set_fit_request(sample_weight=True).set_score_request(sample_weight=False)
         search = MetaSearchCV(model, cv=2, seed=7, verbose=False, optim_params={"epoch": 1, "pop_size": 5})
         search.fit(X, y, sample_weight=weights)
         expected = clone(search.best_estimator).fit(X, y, sample_weight=weights)
     np.testing.assert_allclose(search.predict(X), expected.predict(X))
+
+    scores = []
+    for train, test in search.problem.kf.split(X, y):
+        fitted = clone(search.best_estimator).fit(X[train], y[train], sample_weight=weights[train])
+        scores.append(fitted.score(X[test], y[test]))
+    assert search.best_score == pytest.approx(np.mean(scores))

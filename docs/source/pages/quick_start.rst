@@ -147,6 +147,11 @@ the step prefix for a pipeline, such as ``ridge__sample_weight=weights``.
 The array is sliced to each fold's training rows and the full array is
 passed when the winning estimator is refit on all rows.
 
+When scikit-learn metadata routing is enabled, configure the fit and score
+requests explicitly. For example, with ``Ridge`` and default estimator
+scoring, use ``Ridge().set_fit_request(sample_weight=True).set_score_request(sample_weight=False)``
+to apply the sample weights during fitting and use an unweighted validation score.
+
 Built-in hyperparameter presets
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
