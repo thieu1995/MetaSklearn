@@ -115,6 +115,19 @@ and searched ``random_state`` values take precedence. Seed any data preparation
 done outside the search separately, and use an iteration or evaluation limit
 for repeatable stopping.
 
+Grouped, time-series, and predefined cross-validation
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Pass a splitter such as ``GroupKFold(n_splits=3)`` and call
+``searcher.fit(X, y, groups=groups)`` to keep records from the same group
+together. Pass ``TimeSeriesSplit`` for chronological folds. You can also
+provide an iterable of ``(train_indices, test_indices)`` pairs as ``cv``.
+Use a splitter or a list of folds when fitting repeatedly or saving the search.
+
+Every candidate uses the same splits. With a custom splitter, configure
+shuffling and random state on that splitter. After fitting,
+``searcher.n_splits_`` reports the number of folds.
+
 Built-in hyperparameter presets
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

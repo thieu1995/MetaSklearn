@@ -4,12 +4,14 @@
 #       Github: https://github.com/thieu1995        %                         
 # --------------------------------------------------%
 
+from copy import deepcopy
 from numbers import Integral
 
 import numpy as np
 from sklearn.base import clone, is_classifier
 from sklearn.metrics import make_scorer
 from sklearn.model_selection import check_cv, cross_val_score
+from sklearn.utils import indexable
 from mealpy import Problem
 
 from metasklearn.utils.evaluation import _score_predictions
@@ -28,7 +30,7 @@ class HyperparameterProblem(Problem):
         y: The target vector.
         metric_class: A custom metric class for evaluation.
         obj_name: The name of the objective metric.
-        cv: The number of cross-validation folds.
+        cv: The number of generated folds or a tuple of explicit train/test splits.
         n_jobs: The number of parallel jobs for cross-validation.
         shuffle: Whether to shuffle the data before splitting into folds.
         kf: The cross-validator used for every candidate.
@@ -36,7 +38,8 @@ class HyperparameterProblem(Problem):
     """
 
     def __init__(self, bounds=None, minmax="max", X=None, y=None, estimator=None, metric_class=None,
-                 obj_name=None, sklearn_score=None, cv=None, n_jobs=None, shuffle=True, seed=None, **kwargs):
+                 obj_name=None, sklearn_score=None, cv=None, n_jobs=None, shuffle=True, seed=None,
+                 groups=None, **kwargs):
         """
         Initializes the HyperparameterProblem instance.
 
@@ -49,10 +52,11 @@ class HyperparameterProblem(Problem):
             metric_class: A custom metric class for evaluation.
             obj_name: The name of the objective metric.
             sklearn_score: Whether to use sklearn's scoring function.
-            cv: The number of cross-validation folds.
+            cv: Number of folds, a scikit-learn splitter or an iterable of index pairs.
             n_jobs: The number of parallel jobs for cross-validation.
-            shuffle: Whether to shuffle the data before splitting into folds.
+            shuffle: Whether to shuffle the data when cv is an integer.
             seed: The random seed for the bounds, shuffled folds and unset estimator random states.
+            groups: Group labels for a group-aware cross-validation splitter.
             **kwargs: Additional arguments for the parent class.
         """
         self.estimator = estimator
@@ -66,9 +70,7 @@ class HyperparameterProblem(Problem):
         else:
             self.get_obj_score_ = self._get_custom_score
 
-        self.cv = cv
-        if cv is None or cv < 2:
-            self.cv = 2
+        self.cv = self._prepare_cv(cv, groups)
         self.n_jobs = n_jobs
         self.shuffle = shuffle
         seed = self._normalize_seed(seed)
@@ -84,13 +86,33 @@ class HyperparameterProblem(Problem):
         return int(seed)
 
     def set_seed(self, seed=None):
-        """Reset Mealpy's random state and the cross-validation folds."""
+        """Reset Mealpy's random state and any internally generated folds."""
         seed = self._normalize_seed(seed)
         super().set_seed(seed)
         self._set_cv(seed)
 
+    def _prepare_cv(self, cv, groups):
+        if cv is None or isinstance(cv, Integral):
+            if groups is not None:
+                raise ValueError("Provide a group-aware cv splitter when passing groups.")
+            return 2 if cv is None else max(2, cv)
+
+        # Snapshot custom splits once so all candidates see the same folds.
+        splitter = check_cv(deepcopy(cv) if hasattr(cv, "split") else cv)
+        splits = tuple(
+            (np.asarray(train).copy(), np.asarray(test).copy())
+            for train, test in splitter.split(*indexable(self.X, self.y, groups))
+        )
+        if not splits:
+            raise ValueError("cv must provide at least one train/test split.")
+        return splits
+
     def _set_cv(self, seed):
         splitter = check_cv(self.cv, self.y, classifier=is_classifier(self.estimator))
+        if not isinstance(self.cv, Integral):
+            self.kf = splitter
+            return
+
         random_state = None
         if self.shuffle:
             # Keep the same folds for every candidate, even without an explicit seed.

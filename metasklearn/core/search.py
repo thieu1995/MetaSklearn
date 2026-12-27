@@ -59,8 +59,9 @@ class MetaSearchCV(BaseEstimator):
         optim_params (dict, optional):
             Dictionary of additional parameters passed to the optimizer (e.g., pop_size, epoch, etc.).
 
-        cv (int, default=5):
-            Number of cross-validation folds.
+        cv (int, splitter or iterable, default=5):
+            Number of cross-validation folds, a scikit-learn splitter, or an iterable
+            of train/test index pairs. A custom splitter controls its own randomness.
 
         scoring (str, optional):
             Name of the scoring metric. Can be a scikit-learn metric or a custom metric supported by permetrics.
@@ -86,7 +87,7 @@ class MetaSearchCV(BaseEstimator):
             Dictionary defining custom termination conditions for the optimizer.
 
         shuffle (bool, default=True):
-            Whether to shuffle the data before assigning samples to cross-validation folds.
+            Whether to shuffle samples before assigning folds when cv is an integer.
 
         **kwargs:
             Additional keyword arguments passed to the internal problem definition.
@@ -109,6 +110,9 @@ class MetaSearchCV(BaseEstimator):
 
         optimizer_ (Optimizer):
             Fitted Mealpy optimizer.
+
+        n_splits_ (int):
+            Number of cross-validation splits used during the search.
     """
 
     SUPPORTED_CLS_METRICS = get_all_classification_metrics()
@@ -218,13 +222,14 @@ class MetaSearchCV(BaseEstimator):
             return optim
         raise TypeError("`optim` must be a Mealpy optimizer name or instance.")
 
-    def fit(self, X, y):
+    def fit(self, X, y, *, groups=None):
         """
         Fits the model using the provided data and performs hyperparameter optimization.
 
         Args:
             X: The feature matrix.
             y: The target vector.
+            groups: Group labels when using a group-aware cv splitter.
 
         Returns:
             MetaSearchCV: The fitted instance.
@@ -237,6 +242,7 @@ class MetaSearchCV(BaseEstimator):
                                         self.estimator, self.metric_class,
                                         obj_name=self.scoring_name, sklearn_score=self.sklearn_score,
                                         cv=self.cv, n_jobs=self.n_jobs, shuffle=self.shuffle, seed=self.seed,
+                                        groups=groups,
                                         **problem_kwargs)
         best = optimizer.solve(problem, mode=self.mode, n_workers=self.n_workers, termination=self.termination, seed=problem.seed)
         best_params = problem.decode_solution(best.solution)
@@ -249,6 +255,7 @@ class MetaSearchCV(BaseEstimator):
         self.best_estimator = best_estimator
         self.best_score = best.target.fitness
         self.loss_train = optimizer.history.list_global_best_fit
+        self.n_splits_ = problem.kf.get_n_splits()
         return self
 
     def predict(self, X):
