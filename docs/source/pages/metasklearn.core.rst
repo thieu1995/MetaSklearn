@@ -23,3 +23,4 @@ metasklearn.core.search module
    :members:
    :undoc-members:
    :show-inheritance:
+   :exclude-members: set_fit_request

@@ -62,6 +62,10 @@ and search settings. It controls Mealpy, shuffled cross-validation folds, and un
 searched `random_state` values take precedence. Seed preprocessing outside the search
 separately. For repeatable stopping, use an iteration or evaluation limit.
 
+The [search guide](docs/source/pages/quick_start.rst#searcher-class) covers custom
+scorers, grouped and chronological cross-validation, sample weights, and
+probability, decision-score, and feature-transformation methods.
+
 
 ## 🚀 Quick Start
 

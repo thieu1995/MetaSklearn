@@ -13,6 +13,7 @@
 + Forward fit parameters such as sample weights to cross-validation and to the final refit.
 + Expose `transform` when the fitted estimator provides feature transformation.
 + Expose `inverse_transform` when the fitted estimator provides an inverse mapping.
++ Use probabilities or binary decision scores for PerMetrics probability and ranking metrics during search and evaluation.
 
 -----------------------------------------------------------------------------------------------
 

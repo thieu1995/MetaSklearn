@@ -10,12 +10,11 @@ from numbers import Integral
 
 import numpy as np
 from sklearn.base import clone, is_classifier
-from sklearn.metrics import make_scorer
 from sklearn.model_selection import check_cv, cross_val_score
 from sklearn.utils import indexable
 from mealpy import Problem
 
-from metasklearn.utils.evaluation import _score_predictions
+from metasklearn.utils.evaluation import _make_permetrics_scorer
 
 
 _CV_FIT_PARAMETER = "params" if "params" in signature(cross_val_score).parameters else "fit_params"
@@ -160,7 +159,7 @@ class HyperparameterProblem(Problem):
         """
         estimator = self._make_estimator() if estimator is None else estimator
         # Mealpy applies the metric's optimization direction to the raw score.
-        scorer = make_scorer(_score_predictions, metric_class=self.metric_class, metric_name=self.obj_name)
+        scorer = _make_permetrics_scorer(self.metric_class, self.obj_name)
         return np.mean(self._cross_val_scores(estimator, scorer, error_score="raise"))
 
     def _cross_val_scores(self, estimator, scorer, *, error_score):

@@ -137,8 +137,8 @@ prediction loss, use ``make_scorer(loss, greater_is_better=False)``; in this
 case, ``best_score`` is the negative mean cross-validation loss. Define
 custom scorer functions at module scope when using process mode or saving a search.
 
-Passing sample weights and other fit parameters
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Sample weights and fit parameters
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Pass estimator fit parameters as keyword arguments to ``searcher.fit``.
 For example, use ``searcher.fit(X, y, sample_weight=weights)`` for a model
@@ -243,6 +243,19 @@ For margin-based classifiers such as ``LinearSVC``, use
 ``searcher.decision_function(X_test)`` to obtain the fitted model's decision
 scores. For binary classification, a scorer such as ``roc_auc_score`` can use
 these scores directly to evaluate ranking performance.
+
+PerMetrics probability and ranking metrics
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use PerMetrics codes such as ``BSL`` (Brier loss), ``CEL`` (cross-entropy),
+``KLDL``, ``ECE`` and ``MCE`` with a classifier that implements
+``predict_proba``. Ranking metrics such as ``ROC-AUC`` and ``APS`` can
+also use ``decision_function`` for a binary classifier. These metrics use
+the selected response during cross-validation and holdout evaluation.
+
+For example, set ``scoring="BSL"`` to minimize the mean Brier loss, then
+call ``searcher.scores(X_test, y_test, ("AS", "BSL", "ROC-AUC"))`` to
+report accuracy, probability loss, and ranking performance together.
 
 Feature transformation
 ~~~~~~~~~~~~~~~~~~~~~~

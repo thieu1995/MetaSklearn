@@ -18,7 +18,13 @@ from mealpy import get_optimizer_by_class, Optimizer
 from metasklearn.core.presets import get_param_bounds
 from metasklearn.core.problem import HyperparameterProblem
 from metasklearn.utils import validation
-from metasklearn.utils.evaluation import _classification_metric_params, get_all_classification_metrics, get_all_regression_metrics
+from metasklearn.utils.evaluation import (
+    _CLASS_RESPONSE_METRICS,
+    _classification_metric_params,
+    _score_class_responses,
+    get_all_classification_metrics,
+    get_all_regression_metrics,
+)
 
 try:
     from sklearn.utils import get_tags
@@ -365,14 +371,25 @@ class MetaSearchCV(BaseEstimator):
         Args:
             X: The feature matrix.
             y: The target vector.
-            list_metrics: A list of metric names to evaluate.
+            list_metrics: Metric names. Probability and ranking metrics use the
+                fitted classifier's probabilities or supported decision scores.
 
         Returns:
             dict: A dictionary of metric names and their corresponding values.
         """
-        y_pred = self.predict(X)
-        res = self.evaluate(y, y_pred, list_metrics=list_metrics)
-        return res
+        if self._is_regression or list_metrics is None:
+            return self.evaluate(y, self.predict(X), list_metrics)
+
+        names = tuple(list_metrics)
+        response_names = [name for name in names if name in _CLASS_RESPONSE_METRICS]
+        if not response_names:
+            return self.evaluate(y, self.predict(X), names)
+
+        check_is_fitted(self)
+        label_names = [name for name in names if name not in _CLASS_RESPONSE_METRICS]
+        scores = self.evaluate(y, self.predict(X), label_names) if label_names else {}
+        scores.update(_score_class_responses(self.best_estimator, X, y, response_names))
+        return {name: scores[name] for name in names}
 
     def save_convergence(self, save_path="history", filename="convergence.csv"):
         """

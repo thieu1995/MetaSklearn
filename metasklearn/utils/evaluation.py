@@ -4,6 +4,8 @@
 #       Github: https://github.com/thieu1995        %                         
 # --------------------------------------------------%
 
+from functools import partial
+
 import numpy as np
 from sklearn.model_selection import cross_val_score
 from sklearn.model_selection import cross_val_predict
@@ -14,6 +16,13 @@ from sklearn.model_selection import validation_curve
 from permetrics.regression import RegressionMetric
 from permetrics.classification import ClassificationMetric
 from sklearn.metrics import make_scorer
+from sklearn.utils.validation import check_consistent_length, column_or_1d
+
+
+_PROBABILITY_LOSSES = {"BSL", "CEL", "KLDL"}
+_RANKING_METRICS = {"APS", "AUC", "GINI", "ROC", "ROC-AUC", "TKAS"}
+_CLASS_RESPONSE_METRICS = _PROBABILITY_LOSSES | _RANKING_METRICS | {"ECE", "MCE"}
+_LABEL_ORDER_METRICS = {"APS", "ECE", "MCE", "TKAS"}
 
 
 def _classification_metric_params(y_true):
@@ -28,6 +37,62 @@ def _score_predictions(y_true, y_pred, metric_class, metric_name):
     if isinstance(metric, ClassificationMetric):
         return metric.get_metric_by_name(metric_name, _classification_metric_params(y_true))[metric_name]
     return metric.get_metric_by_name(metric_name)[metric_name]
+
+
+def _score_class_responses(estimator, X, y, metric_names, metric_class=ClassificationMetric):
+    classes = np.asarray(getattr(estimator, "classes_", ()))
+    if classes.ndim != 1 or classes.size < 2:
+        raise ValueError("Class score metrics require a single target with at least two fitted classes.")
+
+    if hasattr(estimator, "predict_proba"):
+        responses = np.asarray(estimator.predict_proba(X))
+        if responses.ndim != 2 or responses.shape[1] != classes.size:
+            raise ValueError("predict_proba must return one column per class.")
+    elif classes.size == 2 and _RANKING_METRICS.issuperset(metric_names) and hasattr(estimator, "decision_function"):
+        responses = estimator.decision_function(X)
+    else:
+        raise ValueError(
+            f"Scoring {', '.join(metric_names)} requires predict_proba. "
+            "Binary ranking metrics can also use decision_function."
+        )
+
+    target = column_or_1d(y)
+    check_consistent_length(target, responses)
+    indices = {label: index for index, label in enumerate(classes)}
+    try:
+        encoded = np.array([indices[label] for label in target], dtype=np.intp)
+    except KeyError as exc:
+        raise ValueError(f"Target label {exc.args[0]!r} is absent from the fitted classes.") from exc
+
+    labels = {"labels": np.arange(classes.size)}
+    response_params = {
+        name: labels if name in _LABEL_ORDER_METRICS else {}
+        for name in metric_names if name not in _PROBABILITY_LOSSES
+    }
+    scores = metric_class(encoded, responses).get_metrics_by_dict(response_params) if response_params else {}
+
+    loss_names = [name for name in metric_names if name in _PROBABILITY_LOSSES]
+    if loss_names:
+        # Use the model's class order even when some classes are absent from this fold.
+        one_hot = np.zeros_like(responses, dtype=int)
+        one_hot[np.arange(len(encoded)), encoded] = 1
+        scores.update(metric_class(one_hot, responses).get_metrics_by_list_names(loss_names))
+    return scores
+
+
+def _score_class_response(estimator, X, y, *, metric_class, metric_name, sign):
+    return sign * _score_class_responses(estimator, X, y, (metric_name,), metric_class)[metric_name]
+
+
+def _make_permetrics_scorer(metric_class, metric_name, greater_is_better=True):
+    if metric_name in _CLASS_RESPONSE_METRICS and isinstance(metric_class, type) and issubclass(metric_class, ClassificationMetric):
+        return partial(
+            _score_class_response, metric_class=metric_class, metric_name=metric_name,
+            sign=1 if greater_is_better else -1,
+        )
+    return make_scorer(
+        _score_predictions, greater_is_better=greater_is_better, metric_class=metric_class, metric_name=metric_name,
+    )
 
 
 def get_metrics(problem, y_true, y_pred, metrics=None, testcase="test"):
@@ -134,8 +199,7 @@ def get_metric_sklearn(task="classification", metric_names=None):
         name = supported_names.get(metric_name.casefold())
         if name is None or not hasattr(metric_class, name):
             continue
-        scorers[metric_name] = make_scorer(
-            _score_predictions, greater_is_better=metric_class.SUPPORT[name]["type"] != "min",
-            metric_class=metric_class, metric_name=name,
+        scorers[metric_name] = _make_permetrics_scorer(
+            metric_class, name, greater_is_better=metric_class.SUPPORT[name]["type"] != "min",
         )
     return scorers
