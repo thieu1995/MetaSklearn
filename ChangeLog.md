@@ -11,6 +11,7 @@
 + Accept custom cross-validation splitters and explicit folds, support grouped fits, and expose `n_splits_`.
 + Accept scalar scorer callables, including scikit-learn scorers created with `make_scorer`.
 + Forward fit parameters such as sample weights to cross-validation and to the final refit.
++ Expose `transform` when the fitted estimator provides feature transformation.
 
 -----------------------------------------------------------------------------------------------
 

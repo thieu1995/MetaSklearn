@@ -305,6 +305,12 @@ class MetaSearchCV(BaseEstimator):
         check_is_fitted(self)
         return self.best_estimator.decision_function(X)
 
+    @available_if(_estimator_has("transform"))
+    def transform(self, X):
+        """Transform features with the fitted estimator when supported."""
+        check_is_fitted(self)
+        return self.best_estimator.transform(X)
+
     def score(self, X, y):
         """
         Computes the score of the model on the given data.

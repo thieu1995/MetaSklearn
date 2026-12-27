@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
 from sklearn.base import is_classifier, is_regressor
-from sklearn.datasets import load_iris
+from sklearn.cross_decomposition import PLSRegression
+from sklearn.datasets import load_diabetes, load_iris
 from sklearn.exceptions import NotFittedError
 from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.metrics import get_scorer
@@ -9,13 +10,21 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC
 
-from metasklearn import MetaSearchCV
+from metasklearn import IntegerVar, MetaSearchCV
 
 
 @pytest.fixture
 def classifier_search():
     estimator = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000))
     return MetaSearchCV(estimator, cv=2, seed=7, verbose=False, optim_params={"epoch": 1, "pop_size": 5})
+
+
+@pytest.fixture
+def projection_search():
+    return MetaSearchCV(
+        PLSRegression(), IntegerVar(1, 3, name="n_components"),
+        scoring="neg_mean_squared_error", cv=2, seed=7, verbose=False, optim_params={"epoch": 1, "pop_size": 5},
+    )
 
 
 def test_predict_proba_delegates_with_class_order(classifier_search):
@@ -67,3 +76,16 @@ def test_decision_function_supports_margin_based_scorers():
     np.testing.assert_allclose(search.decision_function(X), search.best_estimator.decision_function(X))
     scorer = get_scorer("roc_auc")
     assert scorer(search, X, y) == pytest.approx(scorer(search.best_estimator, X, y))
+
+
+def test_transform_uses_the_selected_number_of_components(projection_search):
+    X, y = load_diabetes(return_X_y=True)
+    with pytest.raises(NotFittedError):
+        projection_search.transform(X)
+    assert not hasattr(MetaSearchCV(Ridge()), "transform")
+
+    projection_search.fit(X, y)
+
+    scores = projection_search.transform(X[:8])
+    assert scores.shape == (8, projection_search.best_params["n_components"])
+    np.testing.assert_allclose(scores, projection_search.best_estimator.transform(X[:8]))

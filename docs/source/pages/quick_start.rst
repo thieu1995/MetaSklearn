@@ -244,6 +244,14 @@ For margin-based classifiers such as ``LinearSVC``, use
 scores. For binary classification, a scorer such as ``roc_auc_score`` can use
 these scores directly to evaluate ranking performance.
 
+Feature transformation
+~~~~~~~~~~~~~~~~~~~~~~
+
+For fitted models that also transform features, such as ``PLSRegression``,
+call ``searcher.transform(X_test)`` to apply the selected transformation.
+For example, tune ``n_components`` to choose the size of the projected
+feature space by cross-validation.
+
 .. toctree::
    :maxdepth: 4
 
