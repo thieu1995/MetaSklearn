@@ -63,9 +63,10 @@ class MetaSearchCV(BaseEstimator):
             Number of cross-validation folds, a scikit-learn splitter, or an iterable
             of train/test index pairs. A custom splitter controls its own randomness.
 
-        scoring (str, optional):
+        scoring (str or callable, optional):
             Name of the scoring metric. Can be a scikit-learn metric or a custom metric supported by permetrics.
-            Defaults to the estimator's own score.
+            A scikit-learn scorer callable receives ``(estimator, X, y)`` and returns
+            a scalar to maximize. Defaults to the estimator's own score.
 
         seed (int, optional):
             Random seed for Mealpy, shuffled folds and unset estimator random states.
@@ -156,7 +157,7 @@ class MetaSearchCV(BaseEstimator):
             metrics = self.SUPPORTED_CLS_METRICS
 
         self.scoring_name = self.scoring
-        self.sklearn_score = self.scoring is None or self.scoring in get_scorer_names()
+        self.sklearn_score = self.scoring is None or callable(self.scoring) or self.scoring in get_scorer_names()
         self.minmax = "max"
         if not self.sklearn_score:
             self.minmax = metrics[validation.check_str("scoring", self.scoring, metrics)]

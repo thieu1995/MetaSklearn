@@ -50,7 +50,7 @@ class HyperparameterProblem(Problem):
             y: The target vector.
             estimator: The machine learning model to optimize.
             metric_class: A custom metric class for evaluation.
-            obj_name: The name of the objective metric.
+            obj_name: The objective metric name or a scikit-learn scorer callable.
             sklearn_score: Whether to use sklearn's scoring function.
             cv: Number of folds, a scikit-learn splitter or an iterable of index pairs.
             n_jobs: The number of parallel jobs for cross-validation.
@@ -142,8 +142,9 @@ class HyperparameterProblem(Problem):
             float: The mean cross-validation score.
         """
         estimator = self._make_estimator() if estimator is None else estimator
+        error_score = "raise" if callable(self.obj_name) else np.nan
         scores = cross_val_score(estimator, self.X, self.y,
-                                 cv=self.kf, scoring=self.obj_name, n_jobs=self.n_jobs)
+                                 cv=self.kf, scoring=self.obj_name, n_jobs=self.n_jobs, error_score=error_score)
         return np.mean(scores)
 
     def _get_custom_score(self, estimator=None):

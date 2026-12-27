@@ -128,6 +128,15 @@ Every candidate uses the same splits. With a custom splitter, configure
 shuffling and random state on that splitter. After fitting,
 ``searcher.n_splits_`` reports the number of folds.
 
+Custom scoring functions
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+Pass ``scoring`` a callable with signature ``scorer(estimator, X, y)`` that
+returns a single number. The search maximizes the returned score. For a
+prediction loss, use ``make_scorer(loss, greater_is_better=False)``; in this
+case, ``best_score`` is the negative mean cross-validation loss. Define
+custom scorer functions at module scope when using process mode or saving a search.
+
 Built-in hyperparameter presets
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

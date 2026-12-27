@@ -9,6 +9,7 @@
 + Add `predict_log_proba` for estimators that provide class log-probabilities.
 + Add `decision_function` for models such as LinearSVC that provide margins.
 + Accept custom cross-validation splitters and explicit folds, support grouped fits, and expose `n_splits_`.
++ Accept scalar scorer callables, including scikit-learn scorers created with `make_scorer`.
 
 -----------------------------------------------------------------------------------------------
 
