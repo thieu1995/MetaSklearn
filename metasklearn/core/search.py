@@ -18,6 +18,7 @@ from mealpy import get_optimizer_by_class, Optimizer
 from metasklearn.core.presets import get_param_bounds
 from metasklearn.core.problem import HyperparameterProblem
 from metasklearn.core.results import _format_cv_results
+from metasklearn.core.scoring import _METRIC_COLLECTIONS, _is_metric_name, _resolve_multimetric_scoring
 from metasklearn.utils import validation
 from metasklearn.utils.evaluation import (
     _CLASS_RESPONSE_METRICS,
@@ -38,6 +39,8 @@ def _estimator_has(method):
         if not search.refit or (search.best_params is not None and search.best_estimator is None):
             return False
         estimator = search.estimator if search.best_estimator is None else search.best_estimator
+        if method == "score" and getattr(search, "multimetric_", False):
+            return True
         return hasattr(estimator, method)
 
     return check
@@ -73,10 +76,11 @@ class MetaSearchCV(BaseEstimator):
             Number of cross-validation folds, a scikit-learn splitter, or an iterable
             of train/test index pairs. A custom splitter controls its own randomness.
 
-        scoring (str or callable, optional):
-            Name of the scoring metric. Can be a scikit-learn metric or a custom metric supported by permetrics.
-            A scikit-learn scorer callable receives ``(estimator, X, y)`` and returns
-            a scalar to maximize. Defaults to the estimator's own score.
+        scoring (str, callable, sequence or dict, optional):
+            A scikit-learn scorer name, a PerMetrics metric name, or a scorer callable.
+            Defaults to the estimator's own score. For multiple metrics, pass a
+            collection of names, a dictionary mapping names to scoring metrics or
+            callables, or a callable returning a dictionary of named scores.
 
         seed (int, optional):
             Random seed for Mealpy, shuffled folds and unset estimator random states.
@@ -100,9 +104,15 @@ class MetaSearchCV(BaseEstimator):
         shuffle (bool, default=True):
             Whether to shuffle samples before assigning folds when cv is an integer.
 
-        refit (bool, default=True):
-            Fit the estimator with the selected parameters on all the input data.
-            Set to False to keep the search results without fitting a final model.
+        refit (bool or str, default=True):
+            Fit the selected estimator on all the input data. With multiple metrics,
+            a metric name selects the parameters for the final fit. Set to False
+            to keep the search results without fitting a final model.
+
+        rank_metric (str, optional):
+            Metric the optimizer uses for a multi-metric search. Defaults to the
+            metric named in refit. With refit=False and a collection of metrics,
+            the first metric is used when rank_metric is omitted.
 
         **kwargs:
             Additional keyword arguments passed to the internal problem definition.
@@ -116,7 +126,8 @@ class MetaSearchCV(BaseEstimator):
             or None when refit is disabled.
 
         best_score (float):
-            The best evaluation score achieved during optimization.
+            Score of the selected candidate for the refit metric, or for the
+            optimization metric when refit is disabled.
 
         loss_train (list):
             A list of best scores over iterations.
@@ -136,6 +147,15 @@ class MetaSearchCV(BaseEstimator):
 
         best_index_ (int):
             Row of the selected evaluation in ``cv_results_``.
+
+        multimetric_ (bool):
+            Whether the fitted search evaluated multiple metrics.
+
+        rank_metric_ (str):
+            Score column suffix for the metric used by the optimizer.
+
+        refit_metric_ (str or None):
+            Score column suffix for the refit metric, or None without a final fit.
     """
 
     SUPPORTED_CLS_METRICS = get_all_classification_metrics()
@@ -144,7 +164,7 @@ class MetaSearchCV(BaseEstimator):
     def __init__(self, estimator, param_bounds=None, task_type=None,
                  optim="BaseGA", optim_params=None,
                  cv=5, scoring=None, seed=None, n_jobs=1, verbose=True,
-                 mode='single', n_workers=None, termination=None, shuffle=True, refit=True, **kwargs):
+                 mode='single', n_workers=None, termination=None, shuffle=True, refit=True, rank_metric=None, **kwargs):
         self.estimator = estimator
         self.param_bounds = param_bounds
         self.task_type = task_type
@@ -160,6 +180,7 @@ class MetaSearchCV(BaseEstimator):
         self.termination = termination
         self.shuffle = shuffle
         self.refit = refit
+        self.rank_metric = rank_metric
 
         self.best_params = None
         self.best_estimator = None
@@ -180,10 +201,29 @@ class MetaSearchCV(BaseEstimator):
             metrics = self.SUPPORTED_CLS_METRICS
 
         self.scoring_name = self.scoring
-        self.sklearn_score = self.scoring is None or callable(self.scoring) or self.scoring in get_scorer_names()
+        self.sklearn_score = self.scoring is None or callable(self.scoring) or isinstance(self.scoring, _METRIC_COLLECTIONS)
+        if isinstance(self.scoring, str):
+            self.sklearn_score = self.scoring in get_scorer_names()
         self.minmax = "max"
         if not self.sklearn_score:
             self.minmax = metrics[validation.check_str("scoring", self.scoring, metrics)]
+        return metrics
+
+    def _configure_multimetric(self, metrics):
+        if not isinstance(self.refit, (bool, np.bool_)) and not _is_metric_name(self.refit):
+            raise ValueError("refit must be True, False, or a metric name for multi-metric scoring.")
+        if self.rank_metric is not None and not _is_metric_name(self.rank_metric):
+            raise ValueError("rank_metric must be a non-empty metric name or None.")
+
+        named_selection = self.rank_metric is not None or isinstance(self.refit, str)
+        if isinstance(self.scoring, _METRIC_COLLECTIONS) or (callable(self.scoring) and named_selection):
+            scoring = _resolve_multimetric_scoring(self.scoring, self.refit, self.rank_metric, self.metric_class, metrics)
+            self.scoring_name = scoring.rank_metric
+            self.minmax = scoring.directions.get(scoring.rank_metric, "max")
+            return scoring
+        if named_selection:
+            raise ValueError("A named refit or rank_metric requires multi-metric scoring.")
+        return None
 
     @property
     def _is_regression(self):
@@ -214,6 +254,8 @@ class MetaSearchCV(BaseEstimator):
         state.setdefault("scoring", state.get("scoring_name"))
         state.setdefault("shuffle", True)
         state.setdefault("refit", True)
+        state.setdefault("rank_metric", None)
+        state.setdefault("multimetric_", False)
         if state.get("problem") is not None:
             state.setdefault("optimizer_", state["optim"])
         super().__setstate__(state)
@@ -261,9 +303,7 @@ class MetaSearchCV(BaseEstimator):
         Returns:
             MetaSearchCV: The fitted instance.
         """
-        if not isinstance(self.refit, (bool, np.bool_)):
-            raise ValueError("refit must be True or False.")
-        self._configure_scoring()
+        multimetric = self._configure_multimetric(self._configure_scoring())
         param_bounds = get_param_bounds(self.estimator) if self.param_bounds is None else self.param_bounds
         optimizer = self._set_optimizer(self.optim, self.optim_params)
         problem_kwargs = {"log_to": "console" if self.verbose else "None", **self.kwargs}
@@ -272,6 +312,7 @@ class MetaSearchCV(BaseEstimator):
                                         obj_name=self.scoring_name, sklearn_score=self.sklearn_score,
                                         cv=self.cv, n_jobs=self.n_jobs, shuffle=self.shuffle, seed=self.seed,
                                         groups=groups, fit_params=fit_params,
+                                        multimetric_scoring=multimetric,
                                         **problem_kwargs)
         use_processes = self.mode == "process" and optimizer.is_parallelizable
         with problem._record_evaluations(use_processes) as records:
@@ -280,7 +321,7 @@ class MetaSearchCV(BaseEstimator):
         if optimizer.mode in ("thread", "process"):
             # Keep candidate order independent of the order in which workers finish.
             evaluations.sort(key=lambda evaluation: tuple(evaluation.solution))
-        cv_results, best_index, best_score = _format_cv_results(evaluations, best, problem.minmax)
+        cv_results, best_index, best_score = _format_cv_results(evaluations, best, problem.minmax, multimetric)
         best_params = cv_results["params"][best_index]
         best_estimator = None
         if self.refit:
@@ -299,6 +340,10 @@ class MetaSearchCV(BaseEstimator):
         self.n_splits_ = problem.kf.get_n_splits()
         self.cv_results_ = cv_results
         self.best_index_ = best_index
+        self.multimetric_ = multimetric is not None
+        self.rank_metric_ = multimetric.rank_metric if self.multimetric_ else "score"
+        selection_metric = multimetric.selection_metric if self.multimetric_ else "score"
+        self.refit_metric_ = selection_metric if self.refit else None
         return self
 
     @property
@@ -309,7 +354,7 @@ class MetaSearchCV(BaseEstimator):
 
     @property
     def best_score_(self):
-        """Cross-validation score of the selected hyperparameters."""
+        """Cross-validation score of the selected hyperparameters for the selection metric."""
         check_is_fitted(self)
         return self.best_score
 
@@ -378,7 +423,7 @@ class MetaSearchCV(BaseEstimator):
     @available_if(_estimator_has("score"))
     def score(self, X, y=None):
         """
-        Computes the score of the model on the given data.
+        Return the refit metric for a multi-metric search, or the model's default score.
 
         Args:
             X: The feature matrix.
@@ -391,6 +436,12 @@ class MetaSearchCV(BaseEstimator):
             ValueError: If the model is not trained.
         """
         estimator = self.best_estimator_
+        if self.multimetric_:
+            scorers = self.problem.multimetric_scoring.scorers
+            args = (estimator, X) if y is None else (estimator, X, y)
+            if isinstance(scorers, dict):
+                return scorers[self.refit_metric_](*args)
+            return scorers(*args)[self.refit_metric_]
         if y is None:
             return estimator.score(X)
         return estimator.score(X, y)

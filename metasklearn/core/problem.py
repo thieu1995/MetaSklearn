@@ -46,7 +46,7 @@ class HyperparameterProblem(Problem):
 
     def __init__(self, bounds=None, minmax="max", X=None, y=None, estimator=None, metric_class=None,
                  obj_name=None, sklearn_score=None, cv=None, n_jobs=None, shuffle=True, seed=None,
-                 groups=None, fit_params=None, **kwargs):
+                 groups=None, fit_params=None, multimetric_scoring=None, **kwargs):
         """
         Initializes the HyperparameterProblem instance.
 
@@ -65,6 +65,7 @@ class HyperparameterProblem(Problem):
             seed: The random seed for the bounds, shuffled folds and unset estimator random states.
             groups: Group labels for a group-aware cross-validation splitter.
             fit_params: Parameters forwarded to the estimator when fitting each fold.
+            multimetric_scoring: Resolved scorers and objective metric for a multi-metric search.
             **kwargs: Additional arguments for the parent class.
         """
         self.estimator = estimator
@@ -73,9 +74,12 @@ class HyperparameterProblem(Problem):
         self.metric_class = metric_class
         self.obj_name = obj_name
         self.fit_params = fit_params
+        self.multimetric_scoring = multimetric_scoring
         self._evaluations = None
 
-        if sklearn_score:
+        if multimetric_scoring is not None:
+            self.get_obj_score_ = self._get_multimetric_score
+        elif sklearn_score:
             self.get_obj_score_ = self._get_sklearn_score
         else:
             self.get_obj_score_ = self._get_custom_score
@@ -175,18 +179,33 @@ class HyperparameterProblem(Problem):
         scorer = _make_permetrics_scorer(self.metric_class, self.obj_name)
         return self._cross_val_score(estimator, scorer, error_score="raise", candidate=candidate)
 
+    def _get_multimetric_score(self, estimator=None, *, candidate=None):
+        scorers = self.multimetric_scoring.scorers
+        error_score = "raise" if callable(scorers) else np.nan
+        return self._cross_val_score(estimator, scorers, error_score=error_score, candidate=candidate)
+
     def _cross_val_score(self, estimator, scoring, *, error_score, candidate):
         estimator = self._make_estimator() if estimator is None else estimator
-        scorer = check_scoring(estimator, scoring=scoring)
+        multimetric = getattr(self, "multimetric_scoring", None)
+        objective = "score"
+        if multimetric is None:
+            scoring = {"score": check_scoring(estimator, scoring=scoring)}
+        else:
+            objective = multimetric.rank_metric
         fit_params = getattr(self, "fit_params", None)  # Older saved searches have no fit parameters.
         options = {_CV_FIT_PARAMETER: fit_params} if fit_params else {}
         results = cross_validate(
-            estimator, self.X, self.y, cv=self.kf, scoring={"score": scorer}, n_jobs=self.n_jobs,
+            estimator, self.X, self.y, cv=self.kf, scoring=scoring, n_jobs=self.n_jobs,
             error_score=error_score, **options,
         )
+        if callable(scoring):
+            # The callable reserves the empty metric name for the per-fold metric count.
+            metric_counts = results.pop("test_")
+            if not np.all(metric_counts == sum(key.startswith("test_") for key in results)):
+                raise ValueError("The scoring callable must return the same metric names in every fold.")
         if candidate is not None:
             self._evaluations.append(_Evaluation(*candidate, results))
-        return np.mean(results["test_score"], dtype=np.float64)
+        return np.mean(results[f"test_{objective}"], dtype=np.float64)
 
     def obj_func(self, x):
         """

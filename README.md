@@ -68,6 +68,10 @@ probability, decision-score, and feature-transformation methods.
 After fitting, use `pd.DataFrame(searcher.cv_results_)` to inspect each
 evaluation's fold scores, timings, and rank. [Results example](examples/exam_cv_results.py)
 
+To score a search with multiple metrics, pass `scoring={"rmse": "RMSE", "r2": "r2"}`
+and `refit="rmse"`. Results include `split0_test_rmse`, `rank_test_rmse`, and
+the corresponding columns for `r2`. Set `rank_metric` separately to steer the
+optimizer by one metric and refit by another. [Multi-metric example](examples/exam_multimetric_scoring.py)
 
 ## 🚀 Quick Start
 

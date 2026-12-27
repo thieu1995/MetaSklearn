@@ -17,6 +17,7 @@
 + Expose `score_samples` and allow fitting and scoring without targets for estimators such as KernelDensity.
 + Add `refit=False` for searches without a final fit and scikit-learn-style `best_params_`, `best_score_` and `best_estimator_` attributes.
 + Report fold scores, timings, and ranks for every evaluated candidate in `cv_results_` and expose the selected row as `best_index_`.
++ Support multi-metric scoring with per-metric fold results and ranks, and allow separate metrics for optimization and refitting.
 
 -----------------------------------------------------------------------------------------------
 

@@ -162,6 +162,55 @@ scores rank after finite scores. The search needs at least one finite score.
 From a source checkout, run ``python -m examples.exam_cv_results`` to see a
 ranked table with every fold score for the leading candidates.
 
+Scoring with multiple metrics
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Pass a list or tuple of scorer names, or a dictionary whose keys name the
+result columns and whose values are scikit-learn names, PerMetrics names,
+or scalar scorer callables. You can also pass a callable that returns a
+dictionary with the same metric names on every fold and for every candidate.
+All metrics are evaluated on the same fit for each fold.
+
+.. code-block:: python
+
+    import pandas as pd
+    from sklearn.linear_model import Ridge
+
+    from metasklearn import MetaSearchCV
+
+    searcher = MetaSearchCV(
+        Ridge(),
+        scoring={"rmse": "RMSE", "r2": "r2"},
+        refit="rmse",
+        seed=42,
+        optim_params={"epoch": 2, "pop_size": 5},
+    ).fit(X_train, y_train)
+
+    results = pd.DataFrame(searcher.cv_results_)
+    columns = ["params", "split0_test_rmse", "mean_test_rmse", "rank_test_rmse", "rank_test_r2"]
+    print(results.sort_values("rank_test_rmse")[columns])
+
+Each metric has its own ``split<i>_test_<name>``, ``mean_test_<name>``,
+``std_test_<name>``, and ``rank_test_<name>`` columns. PerMetrics losses
+keep their natural direction. Scikit-learn scorers and callable values are
+ranked with larger values first.
+
+``refit="rmse"`` uses RMSE to steer the optimizer and select the final
+estimator. Set ``rank_metric`` to steer the optimizer by one metric and
+``refit`` to select the best evaluated candidate by another. In that case,
+``loss_train`` follows ``rank_metric`` while ``best_index_``,
+``best_params_``, ``best_score_``, and the fitted model's ``score(X, y)``
+follow the refit metric. Set ``refit=True`` with an explicit
+``rank_metric`` to use that metric for both steps.
+
+With ``refit=False``, ``rank_metric`` selects the objective and best row
+without a final fit. If you omit it with a named collection, the first metric
+is used, in alphabetical order for sets. A dictionary-returning callable
+requires a metric name in ``refit`` or ``rank_metric``.
+
+Run ``python -m examples.exam_multimetric_scoring`` from a source checkout
+to see separate optimization and refit metrics in action.
+
 Custom scoring functions
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
