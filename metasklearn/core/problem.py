@@ -4,20 +4,24 @@
 #       Github: https://github.com/thieu1995        %                         
 # --------------------------------------------------%
 
+from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from inspect import signature
 from numbers import Integral
+from tempfile import TemporaryDirectory
 
 import numpy as np
 from sklearn.base import clone, is_classifier
-from sklearn.model_selection import check_cv, cross_val_score
+from sklearn.metrics import check_scoring
+from sklearn.model_selection import check_cv, cross_validate
 from sklearn.utils import indexable
 from mealpy import Problem
 
+from metasklearn.core.results import _Evaluation, _ProcessEvaluations
 from metasklearn.utils.evaluation import _make_permetrics_scorer
 
 
-_CV_FIT_PARAMETER = "params" if "params" in signature(cross_val_score).parameters else "fit_params"
+_CV_FIT_PARAMETER = "params" if "params" in signature(cross_validate).parameters else "fit_params"
 
 
 class HyperparameterProblem(Problem):
@@ -69,6 +73,7 @@ class HyperparameterProblem(Problem):
         self.metric_class = metric_class
         self.obj_name = obj_name
         self.fit_params = fit_params
+        self._evaluations = None
 
         if sklearn_score:
             self.get_obj_score_ = self._get_sklearn_score
@@ -139,36 +144,49 @@ class HyperparameterProblem(Problem):
                 estimator.set_params(**random_states)
         return estimator
 
-    def _get_sklearn_score(self, estimator=None):
+    @contextmanager
+    def _record_evaluations(self, use_processes):
+        storage = TemporaryDirectory(prefix="metasklearn-cv-") if use_processes else nullcontext()
+        with storage as directory:
+            self._evaluations = _ProcessEvaluations(directory) if use_processes else []
+            try:
+                yield self._evaluations
+            finally:
+                self._evaluations = None
+
+    def _get_sklearn_score(self, estimator=None, *, candidate=None):
         """
         Computes the cross-validation score using sklearn's scoring function.
 
         Returns:
             float: The mean cross-validation score.
         """
-        estimator = self._make_estimator() if estimator is None else estimator
         error_score = "raise" if callable(self.obj_name) else np.nan
-        return np.mean(self._cross_val_scores(estimator, self.obj_name, error_score=error_score))
+        return self._cross_val_score(estimator, self.obj_name, error_score=error_score, candidate=candidate)
 
-    def _get_custom_score(self, estimator=None):
+    def _get_custom_score(self, estimator=None, *, candidate=None):
         """
         Computes the cross-validation score using a custom scoring function from PerMetrics library
 
         Returns:
             float: The mean cross-validation score.
         """
-        estimator = self._make_estimator() if estimator is None else estimator
         # Mealpy applies the metric's optimization direction to the raw score.
         scorer = _make_permetrics_scorer(self.metric_class, self.obj_name)
-        return np.mean(self._cross_val_scores(estimator, scorer, error_score="raise"))
+        return self._cross_val_score(estimator, scorer, error_score="raise", candidate=candidate)
 
-    def _cross_val_scores(self, estimator, scorer, *, error_score):
+    def _cross_val_score(self, estimator, scoring, *, error_score, candidate):
+        estimator = self._make_estimator() if estimator is None else estimator
+        scorer = check_scoring(estimator, scoring=scoring)
         fit_params = getattr(self, "fit_params", None)  # Older saved searches have no fit parameters.
         options = {_CV_FIT_PARAMETER: fit_params} if fit_params else {}
-        return cross_val_score(
-            estimator, self.X, self.y, cv=self.kf, scoring=scorer, n_jobs=self.n_jobs,
+        results = cross_validate(
+            estimator, self.X, self.y, cv=self.kf, scoring={"score": scorer}, n_jobs=self.n_jobs,
             error_score=error_score, **options,
         )
+        if candidate is not None:
+            self._evaluations.append(_Evaluation(*candidate, results))
+        return np.mean(results["test_score"], dtype=np.float64)
 
     def obj_func(self, x):
         """
@@ -180,5 +198,8 @@ class HyperparameterProblem(Problem):
         Returns:
             float: The evaluation score for the given configuration.
         """
-        estimator = self._make_estimator(self.decode_solution(x))
-        return self.get_obj_score_(estimator)
+        params = self.decode_solution(x)
+        estimator = self._make_estimator(params)
+        if getattr(self, "_evaluations", None) is None:
+            return self.get_obj_score_(estimator)
+        return self.get_obj_score_(estimator, candidate=(np.asarray(x).copy(), params))

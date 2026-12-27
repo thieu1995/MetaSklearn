@@ -65,6 +65,8 @@ separately. For repeatable stopping, use an iteration or evaluation limit.
 The [search guide](docs/source/pages/quick_start.rst#searcher-class) covers custom
 scorers, grouped and chronological cross-validation, sample weights, and
 probability, decision-score, and feature-transformation methods.
+After fitting, use `pd.DataFrame(searcher.cv_results_)` to inspect each
+evaluation's fold scores, timings, and rank. [Results example](examples/exam_cv_results.py)
 
 
 ## 🚀 Quick Start

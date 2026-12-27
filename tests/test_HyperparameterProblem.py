@@ -71,15 +71,15 @@ def test_cv_uses_configured_split_and_preserves_input_estimator(monkeypatch, skl
         obj_name="accuracy" if sklearn_score else "AS", sklearn_score=sklearn_score,
         cv=2, n_jobs=2, shuffle=False, seed=7,
     )
-    cross_val_score = problem.cross_val_score
+    cross_validate = problem.cross_validate
 
     def check_cv(candidate, X, y, *, cv, n_jobs, **kwargs):
         assert n_jobs == 2
         assert not cv.shuffle
         assert all(y.iloc[test].sum() == 2 for _, test in cv.split(X, y))
-        return cross_val_score(candidate, X, y, cv=cv, n_jobs=1, **kwargs)
+        return cross_validate(candidate, X, y, cv=cv, n_jobs=1, **kwargs)
 
-    monkeypatch.setattr(problem, "cross_val_score", check_cv)
+    monkeypatch.setattr(problem, "cross_validate", check_cv)
     scores = [search_problem.obj_func(np.array([2])) for _ in range(2)]
     assert 0 <= scores[0] == scores[1] <= 1
     assert estimator.max_depth is None

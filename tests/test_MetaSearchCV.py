@@ -176,6 +176,10 @@ def test_same_seed_reproduces_search_and_refit(sample_data, mode, n_workers, n_j
     assert one.best_score == two.best_score
     np.testing.assert_array_equal(one.loss_train, two.loss_train)
     np.testing.assert_array_equal(one.predict(X), two.predict(X))
+    assert one.cv_results_["params"] == two.cv_results_["params"]
+    assert one.best_index_ == two.best_index_
+    for key in ("split0_test_score", "split1_test_score", "split2_test_score", "rank_test_score"):
+        np.testing.assert_array_equal(one.cv_results_[key], two.cv_results_[key])
 
     one.fit(X, y)
     np.testing.assert_array_equal(one.loss_train, two.loss_train)

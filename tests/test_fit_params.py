@@ -29,6 +29,8 @@ def test_pipeline_fit_parameters_are_sliced_per_fold_and_used_for_refit(scoring)
         mse = np.mean((y[test] - fold_model.predict(X[test])) ** 2)
         fold_scores.append(np.sqrt(mse) if scoring == "RMSE" else -mse)
     assert search.best_score == pytest.approx(np.mean(fold_scores))
+    actual = [search.cv_results_[f"split{i}_test_score"][search.best_index_] for i in range(search.n_splits_)]
+    np.testing.assert_allclose(actual, fold_scores)
 
     expected = clone(search.best_estimator).fit(X, y, ridge__sample_weight=weights)
     np.testing.assert_allclose(search.predict(X), expected.predict(X))

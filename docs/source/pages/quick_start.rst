@@ -128,6 +128,40 @@ Every candidate uses the same splits. With a custom splitter, configure
 shuffling and random state on that splitter. After fitting,
 ``searcher.n_splits_`` reports the number of folds.
 
+Inspecting cross-validation results
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+After ``fit``, ``searcher.cv_results_`` contains one row per evaluation,
+including repeat visits to the same parameters. Convert it to a DataFrame
+to compare candidates and use ``searcher.best_index_`` to locate the
+selected evaluation. The report uses scores from the original evaluations
+and is also available with ``refit=False``.
+
+.. code-block:: python
+
+    import pandas as pd
+
+    results = pd.DataFrame(searcher.cv_results_)
+    top = results.sort_values("rank_test_score", kind="stable").head()
+    winner = results.loc[searcher.best_index_]
+
+``params`` contains the dictionaries passed to the estimator, and
+``param_<name>`` contains the values of one tuned parameter. Columns such
+as ``split0_test_score`` contain scores on each held-out fold.
+``mean_test_score`` and ``std_test_score`` summarize the folds.
+``mean_fit_time``, ``std_fit_time``, ``mean_score_time``, and
+``std_score_time`` report times in seconds.
+
+Rank 1 is best and ties share the same rank. The search maximizes the value
+returned by named scikit-learn scorers and custom scorer callables. PerMetrics
+losses such as ``RMSE`` keep their original values and are ranked from lowest to
+highest. If you supply Mealpy objective weights, ranks follow the weighted
+objective while the test score columns show the raw scorer output. Non-finite
+scores rank after finite scores. The search needs at least one finite score.
+
+From a source checkout, run ``python -m examples.exam_cv_results`` to see a
+ranked table with every fold score for the leading candidates.
+
 Custom scoring functions
 ~~~~~~~~~~~~~~~~~~~~~~~~
 

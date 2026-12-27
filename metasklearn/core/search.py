@@ -17,6 +17,7 @@ from sklearn.utils.validation import check_is_fitted
 from mealpy import get_optimizer_by_class, Optimizer
 from metasklearn.core.presets import get_param_bounds
 from metasklearn.core.problem import HyperparameterProblem
+from metasklearn.core.results import _format_cv_results
 from metasklearn.utils import validation
 from metasklearn.utils.evaluation import (
     _CLASS_RESPONSE_METRICS,
@@ -128,6 +129,13 @@ class MetaSearchCV(BaseEstimator):
 
         n_splits_ (int):
             Number of cross-validation splits used during the search.
+
+        cv_results_ (dict):
+            Column arrays with one row per evaluation, including parameters,
+            test scores for each split, rank, and fit and score timings.
+
+        best_index_ (int):
+            Row of the selected evaluation in ``cv_results_``.
     """
 
     SUPPORTED_CLS_METRICS = get_all_classification_metrics()
@@ -265,8 +273,15 @@ class MetaSearchCV(BaseEstimator):
                                         cv=self.cv, n_jobs=self.n_jobs, shuffle=self.shuffle, seed=self.seed,
                                         groups=groups, fit_params=fit_params,
                                         **problem_kwargs)
-        best = optimizer.solve(problem, mode=self.mode, n_workers=self.n_workers, termination=self.termination, seed=problem.seed)
-        best_params = problem.decode_solution(best.solution)
+        use_processes = self.mode == "process" and optimizer.is_parallelizable
+        with problem._record_evaluations(use_processes) as records:
+            best = optimizer.solve(problem, mode=self.mode, n_workers=self.n_workers, termination=self.termination, seed=problem.seed)
+            evaluations = list(records)
+        if optimizer.mode in ("thread", "process"):
+            # Keep candidate order independent of the order in which workers finish.
+            evaluations.sort(key=lambda evaluation: tuple(evaluation.solution))
+        cv_results, best_index, best_score = _format_cv_results(evaluations, best, problem.minmax)
+        best_params = cv_results["params"][best_index]
         best_estimator = None
         if self.refit:
             best_estimator = problem._make_estimator(best_params)
@@ -279,9 +294,11 @@ class MetaSearchCV(BaseEstimator):
         self.problem = problem
         self.best_params = best_params
         self.best_estimator = best_estimator
-        self.best_score = best.target.fitness
+        self.best_score = best_score
         self.loss_train = optimizer.history.list_global_best_fit
         self.n_splits_ = problem.kf.get_n_splits()
+        self.cv_results_ = cv_results
+        self.best_index_ = best_index
         return self
 
     @property
