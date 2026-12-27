@@ -28,7 +28,7 @@ data.y_test = scaler_y.transform(data.y_test.reshape(-1, 1)).ravel()
 
 # param_grid = {            ==> This is for GridSearchCV, show you how to convert to our MetaSearchCV
 #     'n_estimators': [100, 200, 500],               # Number of trees in the forest
-#     'criterion': ['squared_error', 'absolute_error', 'friedman_mse', 'poisson'],  # For regression
+#     'criterion': ['squared_error', 'absolute_error', 'poisson'],  # For regression
 #     'max_depth': [None, 10, 20, 30],               # Maximum depth of each tree
 #     'min_samples_split': [2, 5, 10],               # Minimum number of samples required to split a node
 #     'min_samples_leaf': [1, 2, 4],                 # Minimum number of samples required at a leaf node
@@ -39,7 +39,7 @@ data.y_test = scaler_y.transform(data.y_test.reshape(-1, 1)).ravel()
 
 param_bounds = [
     IntegerVar(lb=30, ub=100, name="n_estimators"),
-    StringVar(valid_sets=("squared_error", "absolute_error", "friedman_mse", "poisson"), name="criterion"),
+    StringVar(valid_sets=("squared_error", "absolute_error", "poisson"), name="criterion"),
     IntegerVar(lb=3, ub=10, name="max_depth"),
     IntegerVar(lb=2, ub=10, name="min_samples_split"),
     IntegerVar(lb=1, ub=5, name="min_samples_leaf"),

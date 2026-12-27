@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - main
+      - dev/1.0.0
   pull_request:
     branches:
       - "*"
@@ -15,38 +16,29 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 9
           submodules: false
 
       - name: Use Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-
-      - uses: actions/cache@v3
-        id: depcache
-        with:
-          path: deps
-          key: requirements-pip-${{ matrix.python-version }}-${{ hashFiles('requirements.txt') }}
-
-      - name: Download dependencies
-        if: steps.depcache.outputs.cache-hit != 'true'
-        run: |
-          pip download --dest=deps -r requirements.txt
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            setup.py
 
       - name: Install dependencies
-        run: |
-          pip install -U --no-index --find-links=deps deps/*
-          pip install pytest pytest-cov flake8
+        run: python -m pip install ".[dev]"
 
       - name: Run tests
         run: |

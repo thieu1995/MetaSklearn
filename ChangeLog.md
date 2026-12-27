@@ -1,3 +1,10 @@
+# Version 1.0.0 (in development)
+
++ Upgrade to Mealpy 3.1.0 and PerMetrics 2.2.0 while retaining Python 3.8 support.
++ Apply the search seed to shuffled folds and unset estimator random states, including nested pipeline steps.
++ Verify repeated fits in single, thread, and process modes with the same seed.
+
+-----------------------------------------------------------------------------------------------
 
 # Version 0.3.0
 
@@ -5,6 +12,10 @@
 + Add more parameters to `MetaSearchCV` class in `search` module include `mode`, `n_workers`, and `termination`.
 + Add docstrings for `data_handler`, `validation`, and `scaler` modules.
 + Fix bugs in `DataTransformer` class in `data_handler` module.
++ Use consistent cross-validation folds and honor `n_jobs` for both scoring backends. Classifiers use stratified folds for binary and multiclass targets.
++ Preserve estimator and optimizer configuration during search. The fitted Mealpy optimizer is available as `optimizer_`.
++ Fix Yeo–Johnson scaling, multiclass PerMetrics scores, and CSV export for performance metrics.
++ Require Mealpy 3.0.3 or newer to support explicit worker counts in parallel modes.
 + Update workflows, examples, tests, documents, citations, and README.
 
 -----------------------------------------------------------------------------------------------

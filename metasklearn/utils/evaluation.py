@@ -4,6 +4,7 @@
 #       Github: https://github.com/thieu1995        %                         
 # --------------------------------------------------%
 
+import numpy as np
 from sklearn.model_selection import cross_val_score
 from sklearn.model_selection import cross_val_predict
 from sklearn.model_selection import cross_validate
@@ -13,6 +14,20 @@ from sklearn.model_selection import validation_curve
 from permetrics.regression import RegressionMetric
 from permetrics.classification import ClassificationMetric
 from sklearn.metrics import make_scorer
+
+
+def _classification_metric_params(y_true):
+    if (y_true.ndim == 1 or (y_true.ndim == 2 and y_true.shape[1] == 1)) and np.unique(y_true).size > 2:
+        return {"average": "macro"}
+    return {}
+
+
+def _score_predictions(y_true, y_pred, metric_class, metric_name):
+    y_true = np.asarray(y_true)
+    metric = metric_class(y_true, np.asarray(y_pred))
+    if isinstance(metric, ClassificationMetric):
+        return metric.get_metric_by_name(metric_name, _classification_metric_params(y_true))[metric_name]
+    return metric.get_metric_by_name(metric_name)[metric_name]
 
 
 def get_metrics(problem, y_true, y_pred, metrics=None, testcase="test"):
@@ -37,18 +52,20 @@ def get_metrics(problem, y_true, y_pred, metrics=None, testcase="test"):
     Raises:
         ValueError: If the `metrics` parameter is not a list or dictionary.
     """
+    if not isinstance(metrics, (dict, list, tuple)):
+        raise ValueError("metrics parameter should be a list, tuple or dict")
+
+    y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
     if problem == "regression":
         evaluator = RegressionMetric(y_true, y_pred)
-        paras = [{}, ] * len(metrics)   # Create empty parameter lists for metrics
+        params = {}
     else:
         evaluator = ClassificationMetric(y_true, y_pred)
-        paras = [{"average": "weighted"}, ] * len(metrics)  # Set default parameters for classification metrics
-    if type(metrics) is dict:
-        result = evaluator.get_metrics_by_dict(metrics)     # Calculate metrics using a dictionary
-    elif type(metrics) in (tuple, list):
-        result = evaluator.get_metrics_by_list_names(metrics, paras)    # Calculate metrics using a list of names and parameters
+        params = {"average": "weighted"}
+    if isinstance(metrics, dict):
+        result = evaluator.get_metrics_by_dict(metrics)
     else:
-        raise ValueError("metrics parameter should be a list or dict")
+        result = evaluator.get_metrics_by_list_names(metrics, [params] * len(metrics))
     final_result = {}
     for key, value in result.items():
         if testcase is None or testcase == "":
@@ -108,24 +125,17 @@ def get_metric_sklearn(task="classification", metric_names=None):
       Returns:
           dict: A dictionary of scorers for scikit-learn cross-validation.
       """
-    if task == "classification":
-        met = ClassificationMetric()
-    else:
-        met = RegressionMetric()
-    # Initialize an empty dictionary to hold scorers
+    metric_class = ClassificationMetric if task == "classification" else RegressionMetric
+    if metric_names is None:
+        return {}
+    supported_names = {name.casefold(): name for name in metric_class.SUPPORT}
     scorers = {}
-    # Loop through metric names, dynamically create scorers, and add them to the dictionary
     for metric_name in metric_names:
-        # Get the method from the metrics instance
-        if hasattr(met, metric_name):
-            metric_method = getattr(met, metric_name.upper())
-        else:
+        name = supported_names.get(metric_name.casefold())
+        if name is None or not hasattr(metric_class, name):
             continue
-        # Convert the method to a scorer using make_scorer
-        if met.SUPPORT[metric_name]["type"] == "min":
-            greater_is_better = False
-        else:
-            greater_is_better = True
-        scorers[metric_name] = make_scorer(metric_method, greater_is_better=greater_is_better)
-    # Now, you can use this scorers dictionary
+        scorers[metric_name] = make_scorer(
+            _score_predictions, greater_is_better=metric_class.SUPPORT[name]["type"] != "min",
+            metric_class=metric_class, metric_name=name,
+        )
     return scorers

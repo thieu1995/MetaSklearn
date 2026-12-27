@@ -34,6 +34,8 @@ It is designed to be user-friendly and efficient, making it easy to integrate in
 
 ## 📦 Installation
 
+The 1.0 development version supports Python 3.8 and later, with Mealpy 3.1.0 and PerMetrics 2.2.0 or later.
+
 Install the latest version using pip:
 
 ```bash
@@ -53,6 +55,12 @@ $ python
 `MetaSklearn` defines a custom `MetaSearchCV` class that wraps your model and performs hyperparameter tuning using 
 any optimizer supported by Mealpy. The framework evaluates model performance using either 
 scikit-learn’s metrics or additional ones from `PerMetrics` library.
+
+Set `seed` to reproduce a search with the same data, library versions, optimizer mode,
+and search settings. It controls Mealpy, shuffled cross-validation folds, and unset
+`random_state` parameters on the estimator and nested pipeline steps. Explicit and
+searched `random_state` values take precedence. Seed preprocessing outside the search
+separately. For repeatable stopping, use an iteration or evaluation limit.
 
 
 ## 🚀 Quick Start
@@ -90,7 +98,7 @@ data.y_test = scaler_y.transform(data.y_test.reshape(-1, 1)).ravel()
 # }
 
 param_bounds = [
-    FloatVar(lb=0., ub=100., name="C"),
+    FloatVar(lb=0.1, ub=100., name="C"),
     FloatVar(lb=1e-4, ub=1., name="gamma"),
     StringVar(valid_sets=("linear", "rbf", "poly"), name="kernel")
 ]
@@ -142,7 +150,7 @@ X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_
 # }
 
 param_bounds = [
-    FloatVar(lb=0., ub=100., name="C"),
+    FloatVar(lb=0.1, ub=100., name="C"),
     FloatVar(lb=1e-4, ub=1., name="gamma"),
     StringVar(valid_sets=("linear", "rbf", "poly"), name="kernel")
 ]

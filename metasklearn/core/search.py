@@ -4,9 +4,8 @@
 #       Github: https://github.com/thieu1995        %                         
 # --------------------------------------------------%
 
-import inspect
 import pickle
-import pprint
+from copy import deepcopy
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -16,7 +15,8 @@ from sklearn.metrics import get_scorer_names
 from mealpy import get_optimizer_by_class, Optimizer
 from metasklearn.core.problem import HyperparameterProblem
 from metasklearn.utils import validation
-from metasklearn.utils.evaluation import get_all_classification_metrics, get_all_regression_metrics
+from metasklearn.utils.evaluation import _classification_metric_params, get_all_classification_metrics, get_all_regression_metrics
+
 
 class MetaSearchCV(BaseEstimator):
     """
@@ -29,8 +29,8 @@ class MetaSearchCV(BaseEstimator):
         estimator (BaseEstimator):
             The machine learning model to optimize. Must implement scikit-learn's fit/predict interface.
 
-        param_bounds (list, tuple, or dict):
-            A dictionary specifying the boundary of the hyperparameters to be optimized.
+        param_bounds (Mealpy variable or sequence of Mealpy variables):
+            The bounds of the hyperparameters to optimize.
 
         task_type (str, default='classification'):
             The type of task: 'classification' or 'regression'. Determines the evaluation metric used.
@@ -46,9 +46,11 @@ class MetaSearchCV(BaseEstimator):
 
         scoring (str, optional):
             Name of the scoring metric. Can be a scikit-learn metric or a custom metric supported by permetrics.
+            Defaults to the estimator's own score.
 
         seed (int, optional):
-            Random seed for reproducibility.
+            Random seed for Mealpy, shuffled folds and unset estimator random states.
+            Explicit and searched `random_state` values take precedence.
 
         n_jobs (int, default=1):
             Number of jobs to run in parallel during cross-validation.
@@ -64,6 +66,9 @@ class MetaSearchCV(BaseEstimator):
 
         termination (dict, optional):
             Dictionary defining custom termination conditions for the optimizer.
+
+        shuffle (bool, default=True):
+            Whether to shuffle the data before assigning samples to cross-validation folds.
 
         **kwargs:
             Additional keyword arguments passed to the internal problem definition.
@@ -83,6 +88,9 @@ class MetaSearchCV(BaseEstimator):
 
         problem (HyperparameterProblem):
             Internal representation of the hyperparameter optimization problem.
+
+        optimizer_ (Optimizer):
+            Fitted Mealpy optimizer.
     """
 
     SUPPORTED_CLS_METRICS = get_all_classification_metrics()
@@ -91,30 +99,11 @@ class MetaSearchCV(BaseEstimator):
     def __init__(self, estimator, param_bounds, task_type="classification",
                  optim="BaseGA", optim_params=None,
                  cv=5, scoring=None, seed=None, n_jobs=1, verbose=True,
-                 mode='single', n_workers=None, termination=None, **kwargs):
+                 mode='single', n_workers=None, termination=None, shuffle=True, **kwargs):
         self.estimator = estimator
         self.param_bounds = param_bounds
-
-        if task_type == "regression":
-            self.task_type = task_type
-            self.metric_class = RegressionMetric
-        else:
-            self.task_type = "classification"
-            self.metric_class = ClassificationMetric
-
-        self.scoring_name = scoring
-        if scoring in get_scorer_names():
-            self.sklearn_score = True
-            self.minmax = "max"
-        else:
-            self.sklearn_score = False
-            if task_type == "regression":
-                self.scoring_name = validation.check_str("scoring", scoring, self.SUPPORTED_REG_METRICS)
-                self.minmax = self.SUPPORTED_REG_METRICS[self.scoring_name]
-            else:
-                self.scoring_name = validation.check_str("scoring", scoring, self.SUPPORTED_CLS_METRICS)
-                self.minmax = self.SUPPORTED_CLS_METRICS[self.scoring_name]
-
+        self.task_type = task_type
+        self.scoring = scoring
         self.optim = optim
         self.optim_params = optim_params
         self.cv = cv
@@ -124,6 +113,7 @@ class MetaSearchCV(BaseEstimator):
         self.mode = mode
         self.n_workers = n_workers
         self.termination = termination
+        self.shuffle = shuffle
 
         self.best_params = None
         self.best_estimator = None
@@ -131,23 +121,30 @@ class MetaSearchCV(BaseEstimator):
         self.loss_train = None
         self.problem = None
         self.kwargs = kwargs
+        self._configure_scoring()
 
-    def __repr__(self, **kwargs):
-        """
-        Returns a string representation of the MetaSearchCV instance.
-
-        Returns:
-            str: A formatted string of the instance's parameters.
-        """
-        param_order = list(inspect.signature(self.__init__).parameters.keys())
-        param_dict = {k: getattr(self, k) for k in param_order}
-
-        param_str = ", ".join(f"{k}={repr(v)}" for k, v in param_dict.items())
-        if len(param_str) <= 80:
-            return f"{self.__class__.__name__}({param_str})"
+    def _configure_scoring(self):
+        validation.check_str("task_type", self.task_type, ("classification", "regression"))
+        if self.task_type == "regression":
+            self.metric_class = RegressionMetric
+            metrics = self.SUPPORTED_REG_METRICS
         else:
-            formatted_params = ",\n  ".join(f"{k}={pprint.pformat(v)}" for k, v in param_dict.items())
-            return f"{self.__class__.__name__}(\n  {formatted_params}\n)"
+            self.metric_class = ClassificationMetric
+            metrics = self.SUPPORTED_CLS_METRICS
+
+        self.scoring_name = self.scoring
+        self.sklearn_score = self.scoring is None or self.scoring in get_scorer_names()
+        self.minmax = "max"
+        if not self.sklearn_score:
+            self.minmax = metrics[validation.check_str("scoring", self.scoring, metrics)]
+
+    def __setstate__(self, state):
+        # Older saved searches stored only scoring_name and kept the fitted optimizer in optim.
+        state.setdefault("scoring", state.get("scoring_name"))
+        state.setdefault("shuffle", True)
+        if state.get("problem") is not None:
+            state.setdefault("optimizer_", state["optim"])
+        super().__setstate__(state)
 
     def _set_optimizer(self, optim=None, optim_params=None):
         """
@@ -163,20 +160,20 @@ class MetaSearchCV(BaseEstimator):
         Raises:
             TypeError: If the `optim` parameter is not a string or Optimizer instance.
         """
-        if type(optim) is str:
+        if isinstance(optim, str):
             opt_class = get_optimizer_by_class(optim)
-            if type(optim_params) is dict:
-                return opt_class(**optim_params)
-            else:
-                return opt_class(epoch=250, pop_size=20)
-        elif isinstance(optim, Optimizer):
-            if type(optim_params) is dict:
-                if "name" in optim_params:  # Check if key exists and remove it
-                    optim.name = optim_params.pop("name")
-                optim.set_parameters(optim_params)
+            if optim_params is None:
+                optim_params = {"epoch": 250, "pop_size": 20}
+            return opt_class(**optim_params)
+        if isinstance(optim, Optimizer):
+            optim = deepcopy(optim)
+            params = dict(optim_params or {})
+            name = params.pop("name", optim.name)
+            if params:
+                optim.set_parameters(params)
+            optim.name = name
             return optim
-        else:
-            raise TypeError(f"`optim` parameter needs to set as a string and supported by Mealpy library.")
+        raise TypeError("`optim` must be a Mealpy optimizer name or instance.")
 
     def fit(self, X, y):
         """
@@ -189,20 +186,25 @@ class MetaSearchCV(BaseEstimator):
         Returns:
             MetaSearchCV: The fitted instance.
         """
-        log_to = "console" if self.verbose else "None"
-        self.optim_params = self.optim_params or {}
-        self.optim = self._set_optimizer(self.optim, self.optim_params)
-        self.problem = HyperparameterProblem(self.param_bounds, self.minmax, X, y,
-                                             self.estimator, self.metric_class,
-                                             obj_name=self.scoring_name, sklearn_score=self.sklearn_score,
-                                             cv=self.cv, n_jobs=None, shuffle=True, seed=self.seed,
-                                             log_to=log_to, **self.kwargs)
-        self.optim.solve(self.problem, mode=self.mode, n_workers=self.n_workers, termination=self.termination, seed=self.seed)
-        self.best_params = self.optim.problem.decode_solution(self.optim.g_best.solution)
-        self.best_estimator = self.estimator.set_params(**self.best_params)
-        self.best_estimator.fit(X, y)
-        self.best_score = self.optim.g_best.target.fitness
-        self.loss_train = self.optim.history.list_global_best_fit
+        self._configure_scoring()
+        optimizer = self._set_optimizer(self.optim, self.optim_params)
+        problem_kwargs = {"log_to": "console" if self.verbose else "None", **self.kwargs}
+        problem = HyperparameterProblem(self.param_bounds, self.minmax, X, y,
+                                        self.estimator, self.metric_class,
+                                        obj_name=self.scoring_name, sklearn_score=self.sklearn_score,
+                                        cv=self.cv, n_jobs=self.n_jobs, shuffle=self.shuffle, seed=self.seed,
+                                        **problem_kwargs)
+        best = optimizer.solve(problem, mode=self.mode, n_workers=self.n_workers, termination=self.termination, seed=problem.seed)
+        best_params = problem.decode_solution(best.solution)
+        best_estimator = problem._make_estimator(best_params)
+        best_estimator.fit(X, y)
+
+        self.optimizer_ = optimizer
+        self.problem = problem
+        self.best_params = best_params
+        self.best_estimator = best_estimator
+        self.best_score = best.target.fitness
+        self.loss_train = optimizer.history.list_global_best_fit
         return self
 
     def predict(self, X):
@@ -240,26 +242,30 @@ class MetaSearchCV(BaseEstimator):
             raise ValueError(f"Model is not trained, please call the fit() function.")
         return self.best_estimator.score(X, y)
 
-    def evaluate(self, y_true, y_pred, list_metrics=("AS", "RS")):
+    def evaluate(self, y_true, y_pred, list_metrics=None):
         """
         Evaluates the model's predictions using the specified metrics.
 
         Args:
             y_true: The ground truth target values.
             y_pred: The predicted target values.
-            list_metrics: A list of metric names to evaluate.
+            list_metrics: Metric names. Defaults to RMSE and MAE for regression, or AS and RS for classification.
+                Multiclass metrics that support averaging use the macro average.
 
         Returns:
             dict: A dictionary of metric names and their corresponding values.
         """
         if self.task_type == "regression":
-            rm = RegressionMetric(y_true=y_true, y_pred=y_pred)
-            return rm.get_metrics_by_list_names(list_metrics)
+            metric_class, default_metrics = RegressionMetric, ("RMSE", "MAE")
         else:
-            cm = ClassificationMetric(y_true, y_pred)
-            return cm.get_metrics_by_list_names(list_metrics)
+            metric_class, default_metrics = ClassificationMetric, ("AS", "RS")
+        y_true = np.asarray(y_true)
+        metric = metric_class(y_true, np.asarray(y_pred))
+        names = default_metrics if list_metrics is None else list_metrics
+        params = _classification_metric_params(y_true) if self.task_type == "classification" else {}
+        return metric.get_metrics_by_list_names(names, [params] * len(names))
 
-    def scores(self, X, y, list_metrics=("AS", "RS")):
+    def scores(self, X, y, list_metrics=None):
         """
         Computes evaluation metrics for the model's predictions.
 
@@ -291,7 +297,7 @@ class MetaSearchCV(BaseEstimator):
             data = {"epoch": list(range(1, len(self.loss_train) + 1)), "loss": self.loss_train}
             pd.DataFrame(data).to_csv(f"{save_path}/{filename}", index=False)
 
-    def save_performance_metrics(self, y_true, y_pred, list_metrics=("RMSE", "MAE"), save_path="history", filename="metrics.csv"):
+    def save_performance_metrics(self, y_true, y_pred, list_metrics=None, save_path="history", filename="metrics.csv"):
         """
         Save evaluation metrics to csv file
 
@@ -304,7 +310,7 @@ class MetaSearchCV(BaseEstimator):
         filename : name of the file, needs to have ".csv" extension
         """
         Path(save_path).mkdir(parents=True, exist_ok=True)
-        results = self.best_estimator.evaluate(y_true, y_pred, list_metrics)
+        results = self.evaluate(y_true, y_pred, list_metrics)
         df = pd.DataFrame.from_dict(results, orient='index').T
         df.to_csv(f"{save_path}/{filename}", index=False)
 
@@ -321,7 +327,7 @@ class MetaSearchCV(BaseEstimator):
         """
         Path(save_path).mkdir(parents=True, exist_ok=True)
         y_pred = self.predict(X)
-        data = {"y_true": np.squeeze(np.asarray(y_true)), "y_pred": np.squeeze(np.asarray(y_pred))}
+        data = {"y_true": np.atleast_1d(np.asarray(y_true).squeeze()), "y_pred": np.atleast_1d(np.asarray(y_pred).squeeze())}
         pd.DataFrame(data).to_csv(f"{save_path}/{filename}", index=False)
 
     def save_model(self, save_path="history", filename="network.pkl"):

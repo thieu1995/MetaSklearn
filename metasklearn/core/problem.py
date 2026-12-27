@@ -4,9 +4,15 @@
 #       Github: https://github.com/thieu1995        %                         
 # --------------------------------------------------%
 
+from numbers import Integral
+
 import numpy as np
-from sklearn.model_selection import KFold, cross_val_score
+from sklearn.base import clone, is_classifier
+from sklearn.metrics import make_scorer
+from sklearn.model_selection import check_cv, cross_val_score
 from mealpy import Problem
+
+from metasklearn.utils.evaluation import _score_predictions
 
 
 class HyperparameterProblem(Problem):
@@ -25,7 +31,7 @@ class HyperparameterProblem(Problem):
         cv: The number of cross-validation folds.
         n_jobs: The number of parallel jobs for cross-validation.
         shuffle: Whether to shuffle the data before splitting into folds.
-        kf: The KFold cross-validator instance.
+        kf: The cross-validator used for every candidate.
         get_obj_score_: The scoring function to use (either sklearn or custom).
     """
 
@@ -46,7 +52,7 @@ class HyperparameterProblem(Problem):
             cv: The number of cross-validation folds.
             n_jobs: The number of parallel jobs for cross-validation.
             shuffle: Whether to shuffle the data before splitting into folds.
-            seed: The random seed for reproducibility.
+            seed: The random seed for the bounds, shuffled folds and unset estimator random states.
             **kwargs: Additional arguments for the parent class.
         """
         self.estimator = estimator
@@ -65,42 +71,71 @@ class HyperparameterProblem(Problem):
             self.cv = 2
         self.n_jobs = n_jobs
         self.shuffle = shuffle
-        self.kf = KFold(n_splits=self.cv, shuffle=shuffle, random_state=seed)
-        super().__init__(bounds, minmax, **{**kwargs, "seed":seed})
+        seed = self._normalize_seed(seed)
+        super().__init__(bounds, minmax, seed=seed, **kwargs)
+        self._set_cv(seed)
 
-    def _get_sklearn_score(self):
+    @staticmethod
+    def _normalize_seed(seed):
+        if seed is None:
+            return None
+        if not isinstance(seed, Integral) or not 0 <= seed < 2**32:
+            raise ValueError("seed must be an integer between 0 and 2**32 - 1, or None.")
+        return int(seed)
+
+    def set_seed(self, seed=None):
+        """Reset Mealpy's random state and the cross-validation folds."""
+        seed = self._normalize_seed(seed)
+        super().set_seed(seed)
+        self._set_cv(seed)
+
+    def _set_cv(self, seed):
+        splitter = check_cv(self.cv, self.y, classifier=is_classifier(self.estimator))
+        random_state = None
+        if self.shuffle:
+            # Keep the same folds for every candidate, even without an explicit seed.
+            random_state = seed if seed is not None else int(np.random.default_rng().integers(2**32))
+        self.kf = type(splitter)(n_splits=self.cv, shuffle=self.shuffle, random_state=random_state)
+
+    def _make_estimator(self, params=None):
+        estimator = clone(self.estimator)
+        params = params if params is not None else {}
+        if params:
+            estimator.set_params(**clone(params, safe=False))
+        if self.seed is not None:
+            random_states = {
+                name: self.seed
+                for name, value in estimator.get_params(deep=True).items()
+                if name.rsplit("__", 1)[-1] == "random_state" and value is None and name not in params
+            }
+            if random_states:
+                estimator.set_params(**random_states)
+        return estimator
+
+    def _get_sklearn_score(self, estimator=None):
         """
         Computes the cross-validation score using sklearn's scoring function.
 
         Returns:
             float: The mean cross-validation score.
         """
-        scores = cross_val_score(self.estimator, self.X, self.y,
-                                 cv=self.cv, scoring=self.obj_name, n_jobs=self.n_jobs)
+        estimator = self._make_estimator() if estimator is None else estimator
+        scores = cross_val_score(estimator, self.X, self.y,
+                                 cv=self.kf, scoring=self.obj_name, n_jobs=self.n_jobs)
         return np.mean(scores)
 
-    def _get_custom_score(self):
+    def _get_custom_score(self, estimator=None):
         """
         Computes the cross-validation score using a custom scoring function from PerMetrics library
 
         Returns:
             float: The mean cross-validation score.
         """
-        scores = []
-        # Perform custom cross-validation
-        for train_idx, test_idx in self.kf.split(self.X):
-            # Split the data into training and test sets
-            X_train, X_test = self.X[train_idx], self.X[test_idx]
-            y_train, y_test = self.y[train_idx], self.y[test_idx]
-            # Train the model on the training set
-            self.estimator.fit(X_train, y_train)
-            # Make predictions on the test set
-            y_pred = self.estimator.predict(X_test)
-            # Calculate accuracy for the current fold
-            mt = self.metric_class(y_test, y_pred)
-            score = mt.get_metric_by_name(self.obj_name)[self.obj_name]
-            # Accumulate accuracy across folds
-            scores.append(score)
+        estimator = self._make_estimator() if estimator is None else estimator
+        # Mealpy applies the metric's optimization direction to the raw score.
+        scorer = make_scorer(_score_predictions, metric_class=self.metric_class, metric_name=self.obj_name)
+        scores = cross_val_score(estimator, self.X, self.y, cv=self.kf, scoring=scorer,
+                                 n_jobs=self.n_jobs, error_score="raise")
         return np.mean(scores)
 
     def obj_func(self, x):
@@ -113,7 +148,5 @@ class HyperparameterProblem(Problem):
         Returns:
             float: The evaluation score for the given configuration.
         """
-        x_decoded = self.decode_solution(x)
-        self.estimator.set_params(**x_decoded)
-        score = self.get_obj_score_()
-        return score
+        estimator = self._make_estimator(self.decode_solution(x))
+        return self.get_obj_score_(estimator)

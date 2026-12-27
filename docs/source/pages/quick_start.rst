@@ -2,11 +2,11 @@
 Installation
 ============
 
-* Install the `current PyPI release <https://pypi.python.org/pypi/metasklearn />`_
+* Install the `current PyPI release <https://pypi.org/project/metasklearn/>`_
 
 .. code-block:: bash
 
-    $ pip install metasklearn==0.3.0
+    $ pip install metasklearn
 
 
 * Install directly from source code.
@@ -15,7 +15,7 @@ Installation
 
     $ git clone https://github.com/thieu1995/MetaSklearn.git
     $ cd MetaSklearn
-    $ python setup.py install
+    $ python -m pip install .
 
 * In case, you want to install the development version from Github
 
@@ -29,6 +29,9 @@ After installation, you can check the version of installed MetaSklearn::
    $ python
    >>> import metasklearn
    >>> metasklearn.__version__
+
+The development version supports Python 3.8 and later and requires Mealpy 3.1.0
+and PerMetrics 2.2.0 or later.
 
 =========
 Tutorials
@@ -65,7 +68,7 @@ We provide many scaler classes that you can select and make a combination of tra
 	dataset = pd.read_csv('Position_Salaries.csv')
 	X = dataset.iloc[:, 1:5].values
 	y = dataset.iloc[:, 5].values
-	X_train, y_train, X_test, y_test = train_test_split(X, y, test_size=0.2)
+	X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2)
 
 	dt = DataTransformer(scaling_methods=("loge", "sqrt", "minmax"))
 	X_train_scaled = dt.fit_transform(X_train)
@@ -95,7 +98,7 @@ We provide many scaler classes that you can select and make a combination of tra
 	data.split_train_test(test_size=0.2, shuffle=True, random_state=100, inplace=True)
 
 	#### Feature Scaling
-	data.X_train, scaler_X = data.scale(data.X_train, scaling_methods=("standard", "sqrt", "minmax"))
+	data.X_train, scaler_X = data.scale(data.X_train, scaling_methods=("standard", "minmax"))
 	data.X_test = scaler_X.transform(data.X_test)
 
 	data.y_train, scaler_y = data.encode_label(data.y_train)  # This is for classification problem only
@@ -104,6 +107,13 @@ We provide many scaler classes that you can select and make a combination of tra
 
 `Searcher` class
 ----------------
+
+Set ``seed`` to reproduce a search with the same data, versions, and search
+settings. It controls Mealpy, shuffled cross-validation folds, and unset
+``random_state`` parameters on the estimator and its nested steps. Explicit
+and searched ``random_state`` values take precedence. Seed any data preparation
+done outside the search separately, and use an iteration or evaluation limit
+for repeatable stopping.
 
 In this example, we will use `MetaSearchCV` to search for the best hyper-parameters of the SVM model.
 
@@ -127,7 +137,7 @@ In this example, we will use `MetaSearchCV` to search for the best hyper-paramet
     # }
 
     param_bounds = [
-        FloatVar(lb=0., ub=100., name="C"),
+        FloatVar(lb=0.1, ub=100., name="C"),
         FloatVar(lb=1e-4, ub=1., name="gamma"),
         StringVar(valid_sets=("linear", "rbf", "poly"), name="kernel")
     ]

@@ -29,8 +29,7 @@ project = 'metasklearn'
 copyright = '2025, Thieu'
 author = 'Thieu'
 
-# The full version, including alpha/beta/rc tags
-release = '0.3.0'
+from metasklearn import __version__ as release
 
 
 # -- General configuration ---------------------------------------------------
