@@ -89,3 +89,17 @@ def test_transform_uses_the_selected_number_of_components(projection_search):
     scores = projection_search.transform(X[:8])
     assert scores.shape == (8, projection_search.best_params["n_components"])
     np.testing.assert_allclose(scores, projection_search.best_estimator.transform(X[:8]))
+
+
+def test_inverse_transform_uses_the_selected_projection(projection_search):
+    X, y = load_diabetes(return_X_y=True)
+    with pytest.raises(NotFittedError):
+        projection_search.inverse_transform(X)
+    assert not hasattr(MetaSearchCV(Ridge()), "inverse_transform")
+
+    projection_search.fit(X, y)
+
+    projected = projection_search.transform(X[:8])
+    reconstructed = projection_search.inverse_transform(projected)
+    assert reconstructed.shape == X[:8].shape
+    np.testing.assert_allclose(reconstructed, projection_search.best_estimator.inverse_transform(projected))

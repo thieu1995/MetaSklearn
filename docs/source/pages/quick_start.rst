@@ -252,6 +252,11 @@ call ``searcher.transform(X_test)`` to apply the selected transformation.
 For example, tune ``n_components`` to choose the size of the projected
 feature space by cross-validation.
 
+When the estimator provides an inverse mapping, call
+``searcher.inverse_transform(searcher.transform(X_test))`` to reconstruct
+features in the original space. A dimension-reducing transformation
+typically produces an approximate reconstruction.
+
 .. toctree::
    :maxdepth: 4
 

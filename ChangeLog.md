@@ -12,6 +12,7 @@
 + Accept scalar scorer callables, including scikit-learn scorers created with `make_scorer`.
 + Forward fit parameters such as sample weights to cross-validation and to the final refit.
 + Expose `transform` when the fitted estimator provides feature transformation.
++ Expose `inverse_transform` when the fitted estimator provides an inverse mapping.
 
 -----------------------------------------------------------------------------------------------
 

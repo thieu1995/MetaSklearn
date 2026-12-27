@@ -17,6 +17,8 @@ def main():
     components = search.transform(X_test)
     print("Selected number of components:", search.best_params["n_components"])
     print("Projected holdout shape:", components.shape)
+    reconstructed = search.inverse_transform(components)
+    print("Reconstructed holdout shape:", reconstructed.shape)
 
 
 if __name__ == "__main__":
