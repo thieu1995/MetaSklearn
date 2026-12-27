@@ -49,7 +49,8 @@ class MetaSearchCV(BaseEstimator):
 
     Parameters:
         estimator (BaseEstimator):
-            The machine learning model to optimize. Must implement scikit-learn's fit/predict interface.
+            The scikit-learn-compatible model to optimize. It must support fitting
+            and the selected scoring strategy.
 
         param_bounds (Mealpy variable or sequence of Mealpy variables, optional):
             The bounds of the hyperparameters to optimize.
@@ -229,13 +230,13 @@ class MetaSearchCV(BaseEstimator):
             return optim
         raise TypeError("`optim` must be a Mealpy optimizer name or instance.")
 
-    def fit(self, X, y, *, groups=None, **fit_params):
+    def fit(self, X, y=None, *, groups=None, **fit_params):
         """
         Fits the model using the provided data and performs hyperparameter optimization.
 
         Args:
             X: The feature matrix.
-            y: The target vector.
+            y: Target values. Omit for estimators that fit without targets.
             groups: Group labels when using a group-aware cv splitter.
             **fit_params: Parameters such as sample weights for the estimator's fit method.
                 scikit-learn slices sample-aligned parameters for each training fold.
@@ -256,7 +257,10 @@ class MetaSearchCV(BaseEstimator):
         best = optimizer.solve(problem, mode=self.mode, n_workers=self.n_workers, termination=self.termination, seed=problem.seed)
         best_params = problem.decode_solution(best.solution)
         best_estimator = problem._make_estimator(best_params)
-        best_estimator.fit(X, y, **fit_params)
+        if y is None:
+            best_estimator.fit(X, **fit_params)
+        else:
+            best_estimator.fit(X, y, **fit_params)
 
         self.optimizer_ = optimizer
         self.problem = problem
@@ -267,6 +271,7 @@ class MetaSearchCV(BaseEstimator):
         self.n_splits_ = problem.kf.get_n_splits()
         return self
 
+    @available_if(_estimator_has("predict"))
     def predict(self, X):
         """
         Predicts the target values for the given feature matrix.
@@ -323,13 +328,19 @@ class MetaSearchCV(BaseEstimator):
         check_is_fitted(self)
         return self.best_estimator.inverse_transform(X)
 
-    def score(self, X, y):
+    @available_if(_estimator_has("score_samples"))
+    def score_samples(self, X):
+        """Return the fitted estimator's score for each sample of X."""
+        check_is_fitted(self)
+        return self.best_estimator.score_samples(X)
+
+    def score(self, X, y=None):
         """
         Computes the score of the model on the given data.
 
         Args:
             X: The feature matrix.
-            y: The target vector.
+            y: Target values. Omit when the estimator scores features alone.
 
         Returns:
             float: The score of the model.
@@ -339,6 +350,8 @@ class MetaSearchCV(BaseEstimator):
         """
         if self.best_params is None or self.best_estimator is None:
             raise ValueError(f"Model is not trained, please call the fit() function.")
+        if y is None:
+            return self.best_estimator.score(X)
         return self.best_estimator.score(X, y)
 
     def evaluate(self, y_true, y_pred, list_metrics=None):

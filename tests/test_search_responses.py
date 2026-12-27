@@ -6,11 +6,12 @@ from sklearn.datasets import load_diabetes, load_iris
 from sklearn.exceptions import NotFittedError
 from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.metrics import get_scorer
+from sklearn.neighbors import KernelDensity
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC
 
-from metasklearn import IntegerVar, MetaSearchCV
+from metasklearn import FloatVar, IntegerVar, MetaSearchCV
 
 
 @pytest.fixture
@@ -103,3 +104,24 @@ def test_inverse_transform_uses_the_selected_projection(projection_search):
     reconstructed = projection_search.inverse_transform(projected)
     assert reconstructed.shape == X[:8].shape
     np.testing.assert_allclose(reconstructed, projection_search.best_estimator.inverse_transform(projected))
+
+
+def test_score_samples_for_an_estimator_without_targets():
+    X = np.random.default_rng(42).normal(size=(60, 2))
+    search = MetaSearchCV(
+        KernelDensity(), FloatVar(0.1, 1.0, name="bandwidth"),
+        cv=3, seed=7, verbose=False, optim_params={"epoch": 1, "pop_size": 5},
+    )
+    assert not hasattr(MetaSearchCV(Ridge()), "score_samples")
+    assert hasattr(search, "score_samples")
+    assert not hasattr(search, "predict")
+    with pytest.raises(NotFittedError):
+        search.score_samples(X)
+
+    search.fit(X)
+
+    expected = KernelDensity(**search.best_params).fit(X).score_samples(X[:8])
+    assert not hasattr(search, "predict")
+    assert np.isfinite(search.best_score)
+    np.testing.assert_allclose(search.score_samples(X[:8]), expected)
+    assert search.score(X[:8]) == pytest.approx(expected.sum())

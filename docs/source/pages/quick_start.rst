@@ -275,6 +275,17 @@ When the estimator provides an inverse mapping, call
 features in the original space. A dimension-reducing transformation
 typically produces an approximate reconstruction.
 
+Per-sample scores
+~~~~~~~~~~~~~~~~~
+
+Call ``searcher.score_samples(X_test)`` when the fitted estimator provides
+one score per row. For example, search over the ``bandwidth`` of
+``KernelDensity`` with explicit ``param_bounds``, then call
+``searcher.fit(X_train)`` without targets. For that model, ``score_samples``
+returns log density per row and ``score(X_test)`` returns the total
+log-likelihood. The full example runs with
+``python -m examples.exam_score_samples`` from a source checkout.
+
 .. toctree::
    :maxdepth: 4
 
